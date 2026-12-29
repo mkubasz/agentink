@@ -17,17 +17,20 @@ loop and follows the *Brief* below itself (`session` mode) or hands it to
 the subagent (`subagents` mode).
 
 ## Session
-Before: `open_note developer balanced "Developer"`, `move_card Developer`,
-`bump developer doing "build started"`. Every agent this actor starts — the
+Before: `open_note developer balanced "Developer"`, `bump developer doing "build started"`,
+`move_card Developer`. Every agent this actor starts — the
 developer in `subagents` mode, its slices in worktrees, the reviewer each round —
 runs with the `model` and `effort` the spec's level gives it (`spec-flow`, *Who
 runs on what*): the builders `sonnet`/`high` at `light` and `opus`/`high` above
 it, the reviewer `opus`/`high` at `light` and `opus`/`xhigh` above it, never
 weaker than the builder. At `high`, in `subagents` mode, the fix of an item that
 is red a second time goes to a builder at `xhigh`: the higher effort is spent
-where the first attempt failed, not on every task. After the feedback: `move_card QA`,
-`reopen qa "developer done: <sha>"` (when `05-qa.md` already exists from a prior pass),
-`bump qa doing "developer done: <sha> <subject>"`. Then, at `medium` and `high`,
+where the first attempt failed, not on every task. After the feedback:
+`bump qa doing "developer done: <sha> <subject>"`, `move_card QA`,
+`reopen qa "developer done: <sha>"` (when `05-qa.md` already exists from a prior pass).
+Where the project guards its moves (`references/shell.md`, *Guarded moves*) the bump
+asks for every task ticked and the gate command green on this code: run
+`agentink-cli check run $ID gate` on the final tree, as the cycle's whole verification, before it. Then, at `medium` and `high`,
 stop: `/compact $ID: qa next`, then `/spec $ID`. At `light` the session goes on
 to the gate and the close in this run.
 In `subagents` mode the subagent writes `## Work` and `## Clarify` and returns;

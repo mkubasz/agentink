@@ -1873,7 +1873,7 @@ export function createZenController(deps = {}) {
     }
 
     const t = currentText();
-    const spec = permissionQuickActions(m.wait_keys, m.activity_tool, m.activity_detail);
+    const spec = permissionQuickActions(m.wait_keys, m.activity_tool, m.activity_detail, m.pending_permissions);
     const isChoice = m.activity_tool === 'ask_question' || m.activity_tool === 'AskUserQuestion';
     const disabled = !caps.canSend || ui.sendingIds.has(tab.id);
 
@@ -1888,6 +1888,10 @@ export function createZenController(deps = {}) {
           { class: 'zen-perm-head' },
           el('span', { class: 'zen-perm-title' }, isChoice ? t.zenPermQuestionTitle : t.zenPermTitle),
           m.activity_tool ? el('span', { class: 'pill pill-agent' }, m.activity_tool) : null,
+          spec.queuedCount > 0 ? el('span', { class: 'pill' }, `+${spec.queuedCount} queued`) : null,
+          spec.lastKeySent
+            ? el('span', { class: 'mono-meta' }, `Sent "${spec.lastKeySent}" · click again if terminal still asks`)
+            : null,
         ),
         spec.detail ? el('code', { class: 'zen-perm-cmd' }, spec.detail) : null,
         el(

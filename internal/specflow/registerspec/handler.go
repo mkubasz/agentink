@@ -151,7 +151,7 @@ func (h *Handler) publish(ctx context.Context, project string, d api.SpecDetail,
 	id := eventlog.NewID(now)
 
 	return h.bus.Publish(ctx, eventlog.Envelope{ //nolint:wrapcheck // the bus's own error
-		ID: id, Type: domain.EventSpecChanged, At: now.UTC(), Project: project,
+		ID: id, SchemaVersion: domain.SpecChangedSchemaVersion, Type: domain.EventSpecChanged, At: now.UTC(), Project: project,
 		Subject: "spec/" + d.ID, Rev: 1, CorrelationID: id, Data: payload,
 	})
 }

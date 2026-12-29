@@ -8,6 +8,7 @@ InkReceived
 PagePublished
 SpecChanged
 SpecsRescanned
+spec_checks_changed
 ProjectRegistered
 ProjectModulesSet
 MissionQueued
@@ -36,3 +37,4 @@ VillageLayoutUpdated
 WorldSelected
 KnowledgeUpdated
 OrdersUpdated
+improve_changed

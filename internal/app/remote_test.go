@@ -170,3 +170,74 @@ func TestApp_ActiveClientTokensCountsOnlyLiveClients(t *testing.T) {
 		t.Fatalf("active after revoke = %d", n)
 	}
 }
+
+// Q5 A (ADR 0076): RemoteHandler (Bearer client token) refuses all host-FS,
+// transform, agent check/review POST, owner-only pass, judge-order write, and
+// Orders improvement routes with 403 Forbidden, even under HTTPTrustProxy,
+// while ShellHandler (web.sock) lets them past the launch guard and read-only
+// check/review routes remain readable remotely.
+func TestRemoteHandler_BlocksHostFSRoutes(t *testing.T) {
+	t.Parallel()
+
+	a, token := remoteHub(t, config.Config{HTTPTrustProxy: true, HTTPAllowAny: true, HTTPAllowedHosts: []string{"hub.example"}})
+	remote := a.RemoteHandler()
+	shell := a.ShellHandler()
+
+	const improveSettings = "/v1/improve/settings"
+
+	blocked := []struct{ method, path, body string }{
+		// Existing host-FS and transform routes (A2).
+		{http.MethodPost, pathProjects, `{"slug":"x","path":"/tmp/x"}`},
+		{http.MethodPost, "/v1/workflows/transform-prompt", `{}`},
+		{http.MethodPost, "/v1/projects/x/specs", `{}`},
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/move", `{}`},
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/log", `{}`},
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/level", `{}`},
+		{http.MethodPost, "/v1/workspace/refresh", `{}`},
+		// Agent-facing check & review POST routes (INK-2).
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/checks/G1/results", `{}`},
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/checks/G1/waiver", `{}`},
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/checks/plan", `{}`},
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/checks/ready", `{}`},
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/review-rounds", `{}`},
+		// Owner-only pass & Orders improvement routes.
+		{http.MethodPost, "/v1/projects/x/specs/INK-1/checks/G1/pass", `{}`},
+		{http.MethodGet, improveSettings, ""},
+		{http.MethodPut, improveSettings, `{}`},
+		{http.MethodGet, "/v1/improve/preview", ""},
+		{http.MethodGet, "/v1/improve/runs", ""},
+		{http.MethodPost, "/v1/improve/runs", `{}`},
+		{http.MethodGet, "/v1/improve/runs/r1", ""},
+		{http.MethodPost, "/v1/improve/runs/r1/stop", `{}`},
+		{http.MethodPost, "/v1/improve/runs/r1/proposals/1/accept", `{}`},
+		{http.MethodPost, "/v1/improve/runs/r1/proposals/1/reject", `{}`},
+		// Judge order writes.
+		{http.MethodPut, "/v1/orders/ord-improve-judge", `{}`},
+		{http.MethodDelete, "/v1/orders/ord-improve-judge", ""},
+	}
+
+	for _, tc := range blocked {
+		if rec := remoteDo(t, remote, tc.method, tc.path, token, tc.body); rec.Code != http.StatusForbidden {
+			t.Errorf("RemoteHandler %s %s = %d, want 403 (%s)", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, "http://unix"+tc.path, strings.NewReader(tc.body))
+		if tc.body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+
+		rec := httptest.NewRecorder()
+		shell.ServeHTTP(rec, req)
+
+		if rec.Code == http.StatusForbidden {
+			t.Errorf("ShellHandler %s %s = 403, want allowed past launchGuard (%s)", tc.method, tc.path, rec.Body.String())
+		}
+	}
+
+	// Read-only check and review-report routes remain reachable remotely (not 403).
+	for _, path := range []string{"/v1/projects/x/specs/INK-1/checks", "/v1/projects/x/specs/INK-1/review-report"} {
+		if rec := remoteDo(t, remote, http.MethodGet, path, token, ""); rec.Code == http.StatusForbidden {
+			t.Errorf("RemoteHandler GET %s = 403, read route must remain allowed", path)
+		}
+	}
+}

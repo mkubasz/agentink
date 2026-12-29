@@ -1,0 +1,2 @@
+{"kind":"decision","spec_id":"SHP-21","round_id":"hours-2","title":"How big are the hours on the door?","body":"The door is small.",
+ "options":[{"key":"A","label":"As big as the name","recommended":true},{"key":"B","label":"Bigger than the name"}]}

@@ -209,17 +209,11 @@ func (c *cli) specMove(args []string) error {
 		return err
 	}
 
-	cur, err := c.Client.SpecDetail(ctx, slug, pos[0])
-	if err != nil {
-		return err
-	}
-
-	updated, err := c.Client.MoveSpec(ctx, slug, pos[0], api.MoveSpecRequest{
-		SpecHash: cur.SpecHash,
-		Column:   pos[1],
-		Status:   *status,
-		Note:     *note,
-		Origin:   *origin,
+	updated, err := c.MoveSpec(ctx, slug, pos[0], api.MoveSpecRequest{
+		Column: pos[1],
+		Status: *status,
+		Note:   *note,
+		Origin: *origin,
 	})
 	if err != nil {
 		return err

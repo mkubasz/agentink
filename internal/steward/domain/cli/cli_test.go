@@ -801,3 +801,71 @@ func writeExecutable(t *testing.T, path, script string) {
 		t.Fatalf("write fake cli %s: %v", path, err)
 	}
 }
+
+func TestCLIProvider_ClosingAndTimeout(t *testing.T) {
+	t.Parallel()
+
+	prompt := cli.BuildCLIPromptEnvelope(provider.ChatRequest{Closing: "JSON alone.", Messages: []api.StewardMessage{{Role: testRoleUser, Content: "Judge"}}})
+	if !strings.HasSuffix(prompt, "JSON alone.") || strings.Contains(prompt, "Steward") {
+		t.Errorf("prompt: %q", prompt)
+	}
+
+	slow := filepath.Join(t.TempDir(), "slow")
+	writeExecutable(t, slow, "#!/bin/sh\nsleep 5\n")
+
+	prov := cli.NewCLIProvider(provider.Config{ID: testClaudeCLIID, Kind: api.ProviderKindCLI, CLIDialect: provider.DialectClaude, Binary: slow},
+		provider.FactoryOptions{Timeout: time.Millisecond, LookPath: func(s string) (string, error) { return s, nil }})
+
+	err := prov.StreamChat(t.Context(), provider.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: "Judge"}}},
+		func(api.StewardStreamChunk) error { return nil })
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a slow answer: %v", err)
+	}
+}
+
+// One argument may have 128 KB on Linux, and everybody on the computer can read it.
+func TestCLIProvider_PromptOnStdin(t *testing.T) {
+	t.Parallel()
+
+	const answer = `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}}`
+
+	for _, dialect := range []string{provider.DialectClaude, provider.DialectPi} {
+		t.Run(dialect, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			bin := filepath.Join(dir, dialect)
+
+			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + dir + "/args'\ncat > '" + dir + "/stdin'\necho '" + answer + "'\n"
+			writeExecutable(t, bin, script)
+
+			prov := cli.NewCLIProvider(
+				provider.Config{ID: dialect, Kind: api.ProviderKindCLI, CLIDialect: dialect, Binary: bin},
+				provider.FactoryOptions{PromptOnStdin: true, LookPath: func(s string) (string, error) { return s, nil }},
+			)
+			long := strings.Repeat("A decision of the owner. ", 12<<10) + "The end."
+
+			// What the stand-in answers does not matter here, only what it was given.
+			_ = prov.StreamChat(t.Context(), provider.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: long}}},
+				func(api.StewardStreamChunk) error { return nil })
+
+			args, err := os.ReadFile(filepath.Join(dir, "args")) //nolint:gosec // the test's own folder
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if strings.Contains(string(args), "decision") || strings.Contains(string(args), "\n--\n") {
+				t.Errorf("the arguments: %.400s", args)
+			}
+
+			given, err := os.ReadFile(filepath.Join(dir, "stdin")) //nolint:gosec // the test's own folder
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !strings.Contains(string(given), long) {
+				t.Errorf("stdin has %d bytes, not the whole prompt of %d", len(given), len(long))
+			}
+		})
+	}
+}

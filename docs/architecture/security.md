@@ -25,7 +25,8 @@ is listed under *Open items* with the phase that adds it.
 | Device tokens | One grants a reader its view of the share | shown once by `agentink-cli device add`; sha256 at rest |
 | The event logs | The only history; projections are rebuilt from them | `<data>/projects/<slug>/events.jsonl` |
 | Mission activity | Full tool inputs and results of hub-launched agents: commands, file contents, whatever a tool printed | `<data>/activity/<mission-id>/activity.jsonl` (`0600`, dir `0700`), ADR 0016 |
-| Orders prompt library | Versioned prompt templates, rubrics, golden tests, and owner pipeline sign-offs | `<data>/orders.json` (`0600`, dir `0700`), ADR 0020 |
+| Orders prompt library | Versioned prompt templates, rubrics, golden tests, and owner pipeline sign-offs | `<profile>/orders.json` (`0600`, dir `0700`), ADR 0020 |
+| Improvement runs | The text of a spec or a prompt, the owner's decisions sent with it, what the models answered | `<profile>/improve.json` (`0600`, dir `0700`), ADR 0075, ADR 0076 |
 | Module map | Which paths the owner calls important, with a note per path; it goes into the prompt of every mission of the project | `ProjectModulesSet` in `<data>/projects/<slug>/events.jsonl`, ADR 0021 |
 | Base plan files | Repository roadmap files created or updated via the hub | `<project>/docs/plans/*.md` (`0644`, dir `0755`), ADR 0020 |
 
@@ -74,14 +75,36 @@ What crosses each boundary and how much of it is trusted:
   (the hook command and nothing else), written only when no such file exists,
   and one `/…/.agents/hooks.json` line in the checkout's `.git/info/exclude`;
   a file the hub did not write is left alone (ADR 0016).
-- **Hub → Orders store.** `/v1/orders*` persists `<data>/orders.json`
+- **Hub → Orders store.** `/v1/orders*` persists per-profile `orders.json`
   atomically (`0600`, dir `0700`) with strict field/count caps and an explicit
-  `initialized` flag so deleted orders never resurrect. Over TCP, every write,
-  import, run, and decision route passes `LoopbackGuard` (`Content-Type:
-  application/json`) and `LocalLaunchGuard`. Evaluation runs enforce a per-order
-  lock, a global cap-2 semaphore, and a `90s` timeout; zero-value
-  `config.Config{}` defaults to deterministic `"heuristic"` mode so automated
-  tests never invoke host CLIs (ADR 0020).
+  `initialized` flag so deleted orders never resurrect. Over web surfaces, every
+  write and import passes `LoopbackGuard` (`Content-Type: application/json`) and
+  `launchGuard` (`403` on `RemoteHandler`). Over the agent Unix socket, writes to
+  the judge's Order (`ord-improve-judge`) are refused (`403`). Models are called
+  only by improvement runs, which start in the panel (`webMux`-only, `404` on
+  the agent socket, `403` on `RemoteHandler`); with zero-value `config.Config{}`
+  none starts, so automated tests never invoke host CLIs (ADR 0020, ADR 0075,
+  ADR 0076).
+- **Hub → spec file, an accepted change.** `POST /v1/improve/runs/{id}/proposals/{n}/accept`
+  exists only on `webMux` behind `launchGuard` (`404` on the agent socket, `403` on
+  `RemoteHandler`). It writes text that a model proposed, so it writes only what the
+  owner saw: one replacement, in a checkout of the registered project, under
+  `store.LockWrite()`, when the text has the run's hash (`409` otherwise). Frontmatter,
+  `## Log`, `## Decisions` and `## Clarify` cannot be changed, and the model's reason is
+  one line of the log (ADR 0075, ADR 0076).
+- **Hub → model program, an improvement run.** The spec or prompt and the owner's decisions
+  go to `claude` or `pi` on stdin (`PromptOnStdin`), never as an argument, which `ps` would
+  show to every user of the computer. Both run without tools and with `CLAUDE_CODE_SAFE_MODE=1`
+  / `AGENTINK_HOOK_DISABLE=1` (ADR 0075).
+- **Remote bearer listener (`RemoteHandler`, ADR 0068, ADR 0076).** Host-filesystem
+  mutating and transform routes (`POST /v1/projects`, `POST /v1/workflows/transform-prompt`,
+  `POST /v1/projects/{slug}/specs` + `/move`, `/log`, `/level`, `POST /v1/workspace/refresh`)
+  and all 5 agent-facing check/review `POST` routes (`.../checks/{row}/results`,
+  `.../waiver`, `.../checks/plan`, `.../checks/ready`, `.../review-rounds`) are wrapped
+  with `launchGuard` on `webMux` so remote `client` bearer tokens receive `403 Forbidden`,
+  while `ShellHandler` (`web.sock`), loopback `WebHandler`, and the local agent Unix socket
+  retain full access. Owner-only routes (`POST .../checks/{row}/pass` and all 9 `/v1/improve/*`
+  routes) are `webMux`-only (`404` on the agent socket, `403` on `RemoteHandler`).
 - **Hub → base plan file.** `POST /v1/projects/{slug}/plans` creates
   `<project>/docs/plans/<id>.md` (`0755`/`0644`) only after `SafeNewFilePath`
   verifies `filepath.EvalSymlinks` containment of every existing ancestor under

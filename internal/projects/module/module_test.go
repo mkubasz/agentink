@@ -28,7 +28,6 @@ func TestModule_RegistersTheSharedRoutes(t *testing.T) {
 
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/projects"},
-		{http.MethodPost, "/v1/projects"},
 		{http.MethodGet, "/v1/villages"},
 		{http.MethodGet, "/v1/village-styles"},
 		{http.MethodGet, villagePath},
@@ -42,6 +41,7 @@ func TestModule_RegistersTheSharedRoutes(t *testing.T) {
 
 	// Writes belong to one surface each.
 	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/projects"},
 		{http.MethodPut, villagePath},
 		{http.MethodPut, "/v1/projects/x/modules"},
 	} {
@@ -61,6 +61,7 @@ func TestModule_SocketHasVillageWritesButNoModuleWrite(t *testing.T) {
 		method, path string
 		want         bool
 	}{
+		{http.MethodPost, "/v1/projects", true},
 		{http.MethodPut, villagePath, true},
 		{http.MethodDelete, villagePath, true},
 		{http.MethodPost, "/v1/projects/x/village/generate", true},
@@ -85,8 +86,12 @@ func TestModule_WebWritesGoThroughTheGuard(t *testing.T) {
 	mux := http.NewServeMux()
 	module.New(module.Deps{}).RegisterWebRoutes(mux, guard)
 
-	if guarded != 4 {
-		t.Errorf("guard wrapped %d handlers, want 4 (three village writes and the module map)", guarded)
+	if guarded != 5 {
+		t.Errorf("guard wrapped %d handlers, want 5 (project register, three village writes and the module map)", guarded)
+	}
+
+	if !registered(mux, http.MethodPost, "/v1/projects") {
+		t.Error("POST /v1/projects is not registered on the web surface")
 	}
 
 	if !registered(mux, http.MethodPut, "/v1/projects/x/modules") {

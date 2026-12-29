@@ -374,3 +374,126 @@ func TestRegistry_CloseWaitsForAnIdleCloseInFlight(t *testing.T) {
 		t.Fatalf("%d runtimes still open", held.Load())
 	}
 }
+
+func TestRegistry_CloseDuringOpenDoesNotDeadlockOrReturnClosedRuntime(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{})
+	releaseOpen := make(chan struct{})
+
+	var rt *fakeRuntime
+
+	reg := tenancy.NewRegistry(func(_ context.Context, s tenancy.Scope) (*fakeRuntime, error) {
+		close(started)
+		<-releaseOpen
+
+		rt = &fakeRuntime{scope: s}
+
+		return rt, nil
+	})
+
+	scope := tenancy.DefaultScope()
+	acqErr := make(chan error, 1)
+
+	go func() {
+		got, rel, err := reg.Acquire(t.Context(), scope)
+		if rel != nil {
+			rel()
+		}
+
+		if err == nil && got != nil {
+			acqErr <- errors.New("returned runtime after registry Close")
+
+			return
+		}
+
+		acqErr <- err
+	}()
+
+	<-started
+
+	// Waiter whose context cancels while Close is waiting for open: must not deadlock on r.mu.
+	waitCtx, cancelWait := context.WithCancel(t.Context())
+	waitDone := make(chan error, 1)
+
+	go func() {
+		_, rel, err := reg.Acquire(waitCtx, scope)
+		if rel != nil {
+			rel()
+		}
+
+		waitDone <- err
+	}()
+
+	time.Sleep(15 * time.Millisecond)
+
+	closeDone := make(chan error, 1)
+
+	go func() {
+		closeDone <- reg.Close()
+	}()
+
+	time.Sleep(15 * time.Millisecond)
+	cancelWait()
+
+	select {
+	case err := <-waitDone:
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, tenancy.ErrRegistryClosed) {
+			t.Fatalf("waiter err = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		close(releaseOpen)
+		t.Fatal("waiter deadlocked waiting on r.mu held by Close")
+	}
+
+	close(releaseOpen)
+
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Close err = %v", err)
+	}
+
+	if err := <-acqErr; !errors.Is(err, tenancy.ErrRegistryClosed) {
+		t.Fatalf("Acquire err = %v, want ErrRegistryClosed", err)
+	}
+
+	if rt == nil || rt.closed.Load() != 1 {
+		t.Fatalf("opened runtime closed count = %d, want 1", rt.closed.Load())
+	}
+}
+
+func TestRegistry_AcquirePassiveReleaseDoesNotRefreshLastUsed(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	clock := time.Unix(1000, 0)
+	reg := newRegistry(&opens, func() time.Time { return clock })
+
+	// Passive holder opens profile at t=1000 and holds it for an hour.
+	passiveRT, releasePassive, err := reg.AcquirePassive(t.Context(), tenancy.Scope{User: "u", Profile: "passive"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Active holder opens another profile at t=1000 and holds it for an hour.
+	activeRT, releaseActive, err := reg.Acquire(t.Context(), tenancy.Scope{User: "u", Profile: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clock = clock.Add(time.Hour)
+
+	releasePassive()
+	releaseActive()
+
+	// Immediately after release, CloseIdle(time.Minute) reaps the passive profile in the same pass
+	// (its lastUsed is still t=1000), while keeping the active profile (its release refreshed lastUsed).
+	n, err := reg.CloseIdle(time.Minute)
+	if err != nil || n != 1 {
+		t.Fatalf("CloseIdle = (%d, %v), want (1, nil)", n, err)
+	}
+
+	if passiveRT.closed.Load() != 1 || activeRT.closed.Load() != 0 {
+		t.Fatalf("passive closed=%d active closed=%d, want 1 and 0", passiveRT.closed.Load(), activeRT.closed.Load())
+	}
+}

@@ -123,6 +123,9 @@ type ChatRequest struct {
 	Messages      []api.StewardMessage
 	DeltaMessages []api.StewardMessage
 	Tools         []api.StewardToolSchema
+	// Closing is the last line of the prompt that a one-shot CLI gets; empty means
+	// the Steward's own.
+	Closing string
 }
 
 // TestResult reports the outcome of testing a provider configuration.
@@ -148,4 +151,9 @@ type FactoryOptions struct {
 	HTTPClient *http.Client
 	LookPath   func(file string) (string, error)
 	WorkDir    string
+	// Timeout ends one answer of a CLI; zero means two minutes.
+	Timeout time.Duration
+	// PromptOnStdin gives the prompt to claude and pi on their stdin, not among the
+	// arguments: there Linux ends one at 128 KB, and every process can read them.
+	PromptOnStdin bool
 }

@@ -101,8 +101,7 @@
 
 .order-vars-row,
 .order-editor-stats,
-.order-editor-actions,
-.pipeline-actions {
+.order-editor-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -146,100 +145,9 @@
   gap: 8px;
 }
 
-.pipeline-stepper {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.pipeline-step {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--muted-fg);
-}
-
-.pipeline-step.is-done {
-  background: var(--sage);
-  color: var(--sage-fg);
-  border-color: var(--sage-strong);
-}
-
-.pipeline-step.is-current {
-  background: var(--agent-soft);
-  color: var(--agent);
-  border-color: var(--agent);
-}
-
-.pipeline-step-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 9999px;
-  border: 1px solid currentColor;
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.pipeline-rationale-card {
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--agent-soft);
-  border: 1px solid color-mix(in srgb, var(--agent) 40%, var(--border));
-}
-
-.pipeline-rationale-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.pipeline-rationale-text {
-  margin: 0;
-  font-size: 13.5px;
-}
-
-.pipeline-diff-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.pipeline-diff-col {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  overflow: hidden;
-}
-
-.pipeline-diff-head {
-  display: flex;
-  justify-content: space-between;
-  padding: 7px 10px;
-  background: var(--card);
-  border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
-}
-
-.pipeline-diff-lines {
-  padding: 8px 10px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.45;
-  white-space: pre-wrap;
+.order-history-row > .order-disclosure {
+  flex-basis: 100%;
+  min-width: 0;
 }
 
 .diff-line.is-removed {
@@ -255,7 +163,6 @@
   border-radius: 3px;
 }
 
-.pipeline-reject-box,
 .mined-traces-box {
   padding: 12px;
   border: 1px solid var(--border);
@@ -432,25 +339,6 @@
 
 
 
-/* AI agent/model picker for improvement cycles (header, beside the primary action). */
-.orders-ai-settings {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.orders-ai-settings[hidden] {
-  display: none;
-}
-
-.orders-ai-settings .select-compact {
-  max-width: 180px;
-}
-
-.orders-ai-label {
-  margin: 0;
-}
-
 /* Model chip in the order header: a native select that keeps the chip's look. */
 .order-model-select {
   width: auto;
@@ -468,4 +356,178 @@
 .order-model-select:disabled {
   cursor: progress;
   opacity: 0.6;
+}
+
+/* Improvement runs: the list, a run, the map of what it changes. */
+.improve,
+.improve-proposals,
+.improve-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.improve-note {
+  margin: 0;
+}
+
+.improve-note:empty {
+  display: none;
+}
+
+.improve-runs,
+.improve-proposals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.improve-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-block-size: 240px;
+  overflow-y: auto;
+}
+
+.improve-run {
+  inline-size: 100%;
+}
+
+.improve-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.improve-facts > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.improve-facts dt {
+  color: var(--muted-fg);
+}
+
+.improve-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.improve-score {
+  margin: 0;
+  font-weight: 700;
+}
+
+.improve-map-frame {
+  margin-block-end: 8px;
+  overflow: auto;
+  max-block-size: 70vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.improve-map {
+  display: block;
+}
+
+.improve-link {
+  fill: none;
+  stroke: var(--muted-fg);
+  stroke-width: 1;
+}
+
+.improve-node {
+  cursor: pointer;
+}
+
+.improve-node rect {
+  fill: var(--card);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+/* The words in the box say the same: a border alone would not be enough. */
+.improve-node.is-changed rect {
+  stroke: var(--fg);
+  stroke-width: 3;
+}
+
+.improve-node.is-affected rect {
+  stroke: var(--fg);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.improve-node text {
+  fill: var(--fg);
+  font-size: 12px;
+}
+
+.improve-node-head {
+  font-weight: 700;
+}
+
+.improve-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.improve-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.improve-proposal p,
+.improve-change-title {
+  margin: 0;
+}
+
+.improve-diff {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.improve-fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.improve-fieldset.is-stacked {
+  flex-direction: column;
+}
+
+.improve-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  cursor: pointer;
+}
+
+.improve-strategy .mono-meta {
+  margin-inline-start: 24px;
+}
+
+.improve-settings > .btn {
+  align-self: flex-start;
 }

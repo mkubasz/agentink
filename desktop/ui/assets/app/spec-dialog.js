@@ -2,6 +2,7 @@
    linked open questions, log append, and collapsible agent context. */
 
 import { setChildren } from '/assets/core/dom.js';
+import { MOVE_TIMEOUT_MS, refusalView } from '/assets/app/spec-checks.js';
 
 function tx(en, pl) {
   return document.documentElement.lang === 'pl' ? pl : en;
@@ -33,6 +34,7 @@ export function createSpecDialogController(ctx) {
     renderMarkdown,
     openQuestionDialog,
     openCodeInCodeMirror,
+    specChecks,
   } = ctx;
 
   function syncStatusOptionsForColumn(column, preferredStatus, wfOverride) {
@@ -45,10 +47,14 @@ export function createSpecDialogController(ctx) {
     sel.value = chosen;
   }
 
-  function renderSpecDialog(d) {
+  function standing(d) {
     const wf = workflowForProject(d.project);
     const currentStage = findWorkflowStage(wf, d.column) || findWorkflowStage(wf, d.step);
-    const isTerminal = Boolean(currentStage?.terminal || d.status === 'done');
+    return { wf, currentStage, isTerminal: Boolean(currentStage?.terminal || d.status === 'done') };
+  }
+
+  function renderSpecDialog(d) {
+    const { wf, currentStage, isTerminal } = standing(d);
 
     const titleNode = document.getElementById('s-dialog-title');
     if (titleNode) {
@@ -256,6 +262,7 @@ export function createSpecDialogController(ctx) {
       const agentCtxEl = document.getElementById('s-agent-context');
       if (agentCtxEl) agentCtxEl.open = false;
       if (dialog && !dialog.open) dialog.showModal();
+      void specChecks.show(detail.project, detail.id, standing(detail).isTerminal);
     } catch (err) {
       showBanner(tx(`Could not open spec ${id}: ${err.message}`, `Nie udało się otworzyć speca ${id}: ${err.message}`), 'error');
     }
@@ -271,6 +278,7 @@ export function createSpecDialogController(ctx) {
     try {
       await apiFetch(`/v1/projects/${encodeURIComponent(sp.project)}/specs/${encodeURIComponent(sp.id)}/move`, {
         method: 'POST',
+        timeoutMs: MOVE_TIMEOUT_MS,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           spec_hash: sp.spec_hash,
@@ -282,10 +290,11 @@ export function createSpecDialogController(ctx) {
       const fresh = await apiFetch(`/v1/projects/${encodeURIComponent(sp.project)}/specs/${encodeURIComponent(sp.id)}`);
       state.activeSpec = fresh;
       renderSpecDialog(fresh);
+      void specChecks.refresh(standing(fresh).isTerminal);
       await refreshAll();
     } catch (err) {
       if (errBox) {
-        errBox.textContent = err.message;
+        errBox.replaceChildren(...(refusalView(el, err.body) ?? [document.createTextNode(err.message)]));
         errBox.hidden = false;
       }
     }

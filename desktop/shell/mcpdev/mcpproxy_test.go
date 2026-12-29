@@ -4,8 +4,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
 const hubCSP = "default-src 'self'; connect-src 'self'; frame-ancestors 'none'"
@@ -115,4 +118,69 @@ func fetch(t *testing.T, url string) (http.Header, string, error) {
 	}
 
 	return resp.Header, string(b), nil
+}
+
+func TestPanelProxyRewritesSameOriginAndPreservesCrossOrigin(t *testing.T) {
+	t.Parallel()
+
+	guarded := httpapi.HostGuard(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok:" + r.Header.Get("Origin"))) //nolint:gosec // test echo
+	}))
+
+	hub := httptest.NewServer(guarded)
+	defer hub.Close()
+
+	p, err := NewPanelProxy(hub.URL+"/", "http://127.0.0.1:9099")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = p.Close() })
+
+	proxyURL, err := url.Parse(p.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Same-origin mutation against the proxy must have Origin rewritten to the hub origin so HostGuard allows it.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, p.URL()+"v1/specs", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", proxyURL.Scheme+"://"+proxyURL.Host)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("same-origin POST status = %d body=%q, want 200", resp.StatusCode, string(body))
+	}
+
+	// Cross-origin mutation must NOT have its Origin rewritten; HostGuard must still reject with 403.
+	evilReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, p.URL()+"v1/specs", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	evilReq.Header.Set("Content-Type", "application/json")
+	evilReq.Header.Set("Origin", "http://evil.example")
+
+	evilResp, err := http.DefaultClient.Do(evilReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = evilResp.Body.Close()
+
+	if evilResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin POST status = %d, want 403", evilResp.StatusCode)
+	}
 }

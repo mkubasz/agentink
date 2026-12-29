@@ -4,7 +4,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/app/knowledgebridge"
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
 	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
@@ -14,7 +13,11 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 )
 
-const eventOrdersUpdated = "OrdersUpdated"
+const (
+	eventOrdersUpdated = "OrdersUpdated"
+	// eventSpecChecksChanged tells the panel to read a spec's rows again.
+	eventSpecChecksChanged = "spec_checks_changed"
+)
 
 func (a *App) initOrders() error {
 	store, err := ordersdomain.OpenStore(a.profilePaths.Orders())
@@ -22,44 +25,42 @@ func (a *App) initOrders() error {
 		return err
 	}
 
-	evalMode := a.ordersEvalMode()
-
-	var completer ordersdomain.Completer
-	if evalMode != ordersdomain.ModeHeuristic {
-		completer = knowledgebridge.OrdersCompleter{Vault: a.stewardVault, WorkDir: a.cfg.DataDir}
-	}
-
 	a.ordersStore = store
 	a.ordersHandler = ordersmanage.New(ordersmanage.Options{
-		Store:       store,
-		Completer:   completer,
-		DefaultMode: evalMode,
-		OnChanged:   a.notifyOrdersUpdated,
+		Store:     store,
+		OnChanged: a.notifyOrdersUpdated,
 	})
-	a.ordersModule = ordersmodule.New(ordersmodule.Deps{Handler: a.ordersHandler, Guard: a.launchGuard})
+
+	if err := a.initImprove(a.ordersMayUseModels()); err != nil {
+		return err
+	}
+
+	a.ordersModule = ordersmodule.New(ordersmodule.Deps{
+		Handler: a.ordersHandler,
+		Improve: a.improveHandler,
+		Guard:   a.launchGuard,
+	})
 
 	return nil
 }
 
-// SetOrdersCompleter swaps the Orders AI completer at runtime (used by tests to
-// inject deterministic fake completions without invoking host CLIs) and enables
-// auto evaluation mode when a non-nil completer is supplied.
+// SetOrdersCompleter swaps the model behind the improvement runs (used by tests
+// to inject fake answers without invoking host CLIs).
 func (a *App) SetOrdersCompleter(c ordersdomain.Completer) {
-	if a.ordersHandler != nil {
-		a.ordersHandler.SetCompleter(c)
+	if a.improveHandler != nil {
+		a.improveHandler.SetCompleter(c, func() []api.ImproveModel { return improveModels(nil) })
 	}
 }
 
-func (a *App) ordersEvalMode() string {
+// ordersMayUseModels is false for the zero config and the offline Steward, so
+// that a test never starts a host CLI. Normal Wails launches on web.sock count
+// as an active web surface (ADR 0076).
+func (a *App) ordersMayUseModels() bool {
 	if a.cfg.StewardOffline {
-		return ordersdomain.ModeHeuristic
+		return false
 	}
 
-	if !a.cfg.EnableAgentLaunch && (a.cfg.HTTPListen == "" || a.cfg.HTTPListen == config.HTTPOff) {
-		return ordersdomain.ModeHeuristic
-	}
-
-	return ordersdomain.ModeAuto
+	return a.cfg.EnableAgentLaunch || a.cfg.WebSocketPath != "" || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff)
 }
 
 func (a *App) notifyOrdersUpdated(_, orderID string) {

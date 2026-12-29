@@ -151,7 +151,7 @@
         <span class="rail-label" data-i18n="navBoard">Board</span>
       </button>
 
-      <button type="button" class="nav-tab" data-view="orders" title="Orders &amp; Prompt Pipeline (6)">
+      <button type="button" class="nav-tab" data-view="orders" title="Orders (6)">
         <span class="rail-key" aria-hidden="true">6</span>
         <span class="ub-icon" aria-hidden="true">
           <svg class="ub-svg" viewBox="0 0 48 48">
@@ -693,7 +693,7 @@
         <div class="page-title-row">
           <div class="page-title-cluster settings-title">
             <h1 id="settings-heading" class="page-h1 view-title" tabindex="-1" data-i18n="setTitle">Settings</h1>
-            <p id="settings-status" class="mono-meta settings-status" role="status" aria-live="polite" data-i18n="setStatusIdle">Saves automatically · provider cards and the system prompt have their own Save</p>
+            <p id="settings-status" class="mono-meta settings-status" role="status" aria-live="polite" data-i18n="setStatusIdle">Saves automatically · provider cards, the system prompt and improvement runs have their own Save</p>
           </div>
           <div class="settings-search">
             <label class="sr-only" for="settings-search-input" data-i18n="setSearchLabel">Search settings</label>
@@ -795,6 +795,14 @@
                 <span class="settings-sec-sub mono-meta" data-i18n="setSecProvidersSub">CLI and HTTP model providers · keys are saved per card</span>
               </div>
               <div id="settings-body-providers" class="settings-sec-body"></div>
+            </section>
+
+            <section class="settings-section" data-settings-section="improve" aria-labelledby="set-h-improve">
+              <div class="settings-sec-head">
+                <h2 id="set-h-improve" class="settings-sec-title" tabindex="-1" data-i18n="setSecImprove">Improvement runs</h2>
+                <span class="settings-sec-sub mono-meta" data-i18n="setSecImproveSub">which models write and judge in Orders · saved in the hub</span>
+              </div>
+              <div id="settings-body-improve" class="settings-sec-body"></div>
             </section>
 
             <section class="settings-section" data-settings-section="hub" aria-labelledby="set-h-hub">
@@ -1093,7 +1101,7 @@
         </div>
       </div>
     </section>
-    <!-- VIEW 9: ORDERS (Prompt Collection & Self-Improvement Pipeline) -->
+    <!-- VIEW 9: ORDERS (prompt collection and improvement runs) -->
     <section id="view-orders" class="view-panel" aria-labelledby="orders-heading" hidden>
       <header class="page-header">
         <div class="page-title-row has-views">
@@ -1105,15 +1113,14 @@
           </div>
           <nav class="area-views" id="orders-area-views" aria-label="Orders views">
             <button type="button" class="area-view-tab is-active" data-orders-tab="library" aria-pressed="true"><span data-i18n="tabOLibrary">Library</span> <span class="mono-meta area-tab-count" id="orders-cnt-lib"></span></button>
-            <button type="button" class="area-view-tab" data-orders-tab="pipeline" aria-pressed="false"><span data-i18n="tabOPipeline">Improvement Pipeline</span> <span class="pill pill-attention area-tab-pill" id="orders-cnt-cand" hidden></span></button>
+            <button type="button" class="area-view-tab" data-orders-tab="improve" aria-pressed="false"><span data-i18n="tabOImprove">Improvement</span> <span class="pill pill-attention area-tab-pill" id="orders-cnt-improve" hidden></span></button>
             <button type="button" class="area-view-tab" data-orders-tab="golden" aria-pressed="false"><span data-i18n="tabOGolden">Golden Tests</span> <span class="mono-meta area-tab-count" id="orders-cnt-golden"></span></button>
           </nav>
           <div class="page-actions orders-header-actions">
-            <div id="orders-ai-settings" class="orders-ai-settings" role="group" aria-label="AI settings for improvement cycles" hidden></div>
             <button type="button" id="orders-new-btn" class="btn btn-primary btn-sm" data-i18n="newOrder">+ New Order</button>
           </div>
         </div>
-        <p id="exp-orders" class="page-purpose" data-i18n="expOrders" hidden>Versioned prompt library for agents with a self-improvement loop: harvest mission failures, mutate candidates, evaluate with rubrics, and require explicit owner sign-off.</p>
+        <p id="exp-orders" class="page-purpose" data-i18n="expOrders" hidden>Prompts for agents, with their versions and golden tests. An improvement run has one model write changes to a prompt or a spec and another one hold them against your own decisions; you accept or reject each change.</p>
       </header>
 
       <div id="orders-workspace" class="orders-workspace">
@@ -1253,6 +1260,12 @@
         <div id="s-dialog-questions" class="linked-questions"></div>
       </section>
 
+      <section class="sheet-section" id="s-checks-section">
+        <h2 class="section-heading">Checks</h2>
+        <p id="s-checks-note" class="mono-meta" role="status"></p>
+        <div id="s-checks" class="check-body"></div>
+      </section>
+
       <section class="sheet-section" id="s-tasks-section">
         <h2 class="section-heading">Plan Checklist <span id="s-tasks-progress" class="mono-meta"></span></h2>
         <ul id="s-dialog-tasks" class="task-list"></ul>
@@ -1263,6 +1276,16 @@
         <div id="s-agent-body" class="agent-context-body"></div>
       </details>
     </div>
+  </dialog>
+
+  <!-- A NEW IMPROVEMENT RUN; filled by app/orders-improve.js -->
+  <dialog id="improve-dialog" class="sheet-dialog" closedby="closerequest" aria-labelledby="improve-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="improve-dialog-title" class="sheet-title">New improvement run</h1>
+      </div>
+    </div>
+    <div id="improve-dialog-body" class="sheet-body"></div>
   </dialog>
 
   <!-- MODULES OF A PROJECT (INK-17); filled by modules.js -->

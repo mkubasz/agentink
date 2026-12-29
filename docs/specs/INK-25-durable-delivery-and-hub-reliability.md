@@ -135,3 +135,4 @@ undelivered with a reason; `just gate`, `just race` and `just e2e` are green.
 - 2026-12-22 13:17 — spec opened on `develop`
 - 2026-12-22 13:17 — level medium — spec: tripwires 1, 2, 5 fire; single-owner local hub, owner lowered high to medium before
 - 2026-12-22 13:24 — moved to `main` before the analyst; facts re-checked there and corrected
+- 2026-12-26 — from INK-2: `TestRestoreQueue_WithItsOwnDirectory` (INK-27's code) failed twice under a heavy load, a mission `failed` where `running` was expected; cause not proved. Since `96de9e2` the test prints the mission's own reason: read it at the next failure

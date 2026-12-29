@@ -34,6 +34,7 @@ import { directoriesLeft } from '/assets/app/mission-worktree.js';
 import { createKanbanPlansViews } from '/assets/app/kanban-plans.js';
 import { createQuestionDialogController, loadAllRoundDrafts } from '/assets/app/question-dialog.js';
 import { createSpecDialogController } from '/assets/app/spec-dialog.js';
+import { createSpecChecksController } from '/assets/app/spec-checks.js';
 import { createWorkflowEditorController } from '/assets/app/workflow-editor.js';
 import {
   DEFAULT_WORKFLOW,
@@ -52,8 +53,10 @@ import {
   workflowStagesForSpecs,
 } from '/assets/app/workflow-metrics.js';
 import { createInboxView } from '/assets/app/inbox.js';
+import { createImproveController } from '/assets/app/orders-improve.js';
 import { createOrdersController } from '/assets/app/orders.js';
 import { createSettingsView } from '/assets/app/settings.js';
+import { createImproveSettings } from '/assets/settings/improve.js';
 import { createEmpireMapView } from '/assets/app/empire-map-view.js';
 import { getEmpireMap } from '/assets/app/campaigns.js';
 import { createCampaignsView } from '/assets/app/campaigns-view.js';
@@ -543,6 +546,7 @@ function renderWorldSetting() {
   }
 }
 const settingsView = createSettingsView({
+  onShow: () => void improveSettings.show(),
   getLanguage: () => document.documentElement.lang || 'en',
   getHubStatus: () => state.hubStatus,
   onRetry: () => void stewardController?.loadConfig(),
@@ -855,7 +859,7 @@ function updateDocumentTitle() {
       baseTitle = 'Campaigns — AgentInk';
       break;
     case 'orders':
-      baseTitle = 'Orders & Prompt Pipeline — AgentInk';
+      baseTitle = 'Orders — AgentInk';
       break;
     case 'knowledge':
       baseTitle = 'Knowledge Base & Business Reports — AgentInk';
@@ -1424,6 +1428,15 @@ function wireSSE() {
       scheduleRefresh();
     });
   }
+  for (const evt of ['spec_checks_changed', 'SpecChanged', 'AnswerConfirmed', 'QuestionWithdrawn']) {
+    es.addEventListener(evt, (e) => {
+      try {
+        specChecksCtrl.onHubEvent(JSON.parse(e.data || '{}'));
+      } catch {
+        // A malformed event changes nothing; the rows are read when a spec is opened.
+      }
+    });
+  }
   es.addEventListener('WorldSelected', () => void worldController.sync());
   es.addEventListener('ProjectModulesSet', (e) => {
     try {
@@ -1439,6 +1452,7 @@ function wireSSE() {
     es.addEventListener(evt, refreshReviews);
   }
   es.addEventListener('OrdersUpdated', refreshOrders);
+  es.addEventListener('improve_changed', () => void improveCtrl.onHubEvent());
   es.addEventListener('KnowledgeUpdated', () => {
     if (knowledgeController.isVisible()) {
       void knowledgeController.loadGraph();
@@ -1584,6 +1598,13 @@ const questionDialogCtrl = createQuestionDialogController({
   askStewardAboutDecision: (q) => stewardController?.askAboutDecision?.(q),
 });
 
+const specChecksCtrl = createSpecChecksController({
+  el,
+  apiFetch,
+  renderInlineMarkdown,
+  openQuestionDialog: (...args) => questionDialogCtrl.openQuestionDialog(...args),
+});
+
 const specDialogCtrl = createSpecDialogController({
   state,
   el,
@@ -1598,6 +1619,7 @@ const specDialogCtrl = createSpecDialogController({
   renderMarkdown,
   openQuestionDialog: (...args) => questionDialogCtrl.openQuestionDialog(...args),
   openCodeInCodeMirror,
+  specChecks: specChecksCtrl,
 });
 
 const missionDialogCtrl = createMissionDialogController({
@@ -1778,7 +1800,22 @@ const inboxView = createInboxView({
 
 const { renderInbox } = inboxView;
 
+const improveCtrl = createImproveController({
+  el,
+  apiFetch,
+  getProjects: () => state.projects,
+  getActiveProject: () => getActiveVillageProject()?.slug ?? '',
+  getSpecs: () => state.worldSpecs,
+  getOrders: () => ordersController.getOrders(),
+  savePrompt: (id) => ordersController.savePrompt(id),
+  onRuns: (waiting) => ordersController.setWaitingRuns(waiting),
+  showRuns: () => ordersController.showRuns(),
+});
+
+const improveSettings = createImproveSettings({ el, apiFetch });
+
 const ordersController = createOrdersController({
+  improve: improveCtrl,
   el,
   apiFetch,
   showBanner,
@@ -1843,6 +1880,7 @@ function openMissionTimeline(ms) {
       activityTool: ms.activity_tool || '',
       activityDetail: ms.activity_detail || '',
       waitKeys: ms.wait_keys || [],
+      pendingPermissions: ms.pending_permissions || [],
       awaitingPermission: ms.activity_state === 'awaiting_permission',
     },
   );
@@ -2503,6 +2541,7 @@ function init() {
       renderVillageView();
       renderInbox();
       missionsController.render();
+      improveSettings.draw();
       updateDocumentTitle();
     });
     langObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });

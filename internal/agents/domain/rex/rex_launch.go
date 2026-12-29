@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
@@ -32,12 +34,55 @@ var allowedMissionKeys = map[string]string{
 	"right":           "right",
 	"tab":             "tab",
 	"space":           "space",
-	// agy approves (ctrl+k) or opens (alt+j) a subagent's pending tool call
-	// from the root pane.
+}
+
+// rexChordRE matches one safe modified key chord for `rex send-key`.
+var rexChordRE = regexp.MustCompile(`^((ctrl|alt|shift)\+)+([a-z0-9]|enter|escape|tab|space|up|down|left|right)$`)
+
+// isTerminalSignalChord reports whether k combines ctrl (with any other
+// modifiers or duplicates) with a POSIX terminal interrupt/EOF/suspend/quit key
+// (c, d, z, or \).
+func isTerminalSignalChord(k string) bool {
+	parts := strings.Split(k, "+")
+	if len(parts) < 2 {
+		return false
+	}
+
+	mods := parts[:len(parts)-1]
+	base := parts[len(parts)-1]
+
+	if !slices.Contains(mods, "ctrl") {
+		return false
+	}
+
+	switch base {
+	case "c", "d", "z", `\`:
+		return true
+	default:
+		return false
+	}
+}
+
+func hasDuplicateModifier(k string) bool {
+	parts := strings.Split(k, "+")
+	if len(parts) < 3 {
+		return false
+	}
+
+	seen := map[string]struct{}{}
+	for _, mod := range parts[:len(parts)-1] {
+		if _, dup := seen[mod]; dup {
+			return true
+		}
+
+		seen[mod] = struct{}{}
+	}
+
+	return false
 }
 
 // NormalizeMissionKey validates and canonicalizes a single interactive TUI key
-// name against the safe allowlist for `rex send-key`.
+// name against the base safe allowlist for `rex send-key`.
 func NormalizeMissionKey(key string) (string, error) {
 	k := strings.ToLower(strings.TrimSpace(key))
 	if k == "" {
@@ -50,6 +95,27 @@ func NormalizeMissionKey(key string) (string, error) {
 	}
 
 	return canon, nil
+}
+
+// ValidateRexKey validates a key for `rex send-key`: it accepts every base
+// allowlisted key plus safe profile-declared modified chords (e.g. agy's
+// ctrl+k and alt+j for subagent approvals) while forbidding terminal signal
+// chords across all modifier permutations and duplicate modifiers.
+func ValidateRexKey(key string) (string, error) {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if k == "" {
+		return "", runtime.ErrEmptyPrompt
+	}
+
+	if canon, ok := allowedMissionKeys[k]; ok {
+		return canon, nil
+	}
+
+	if !isTerminalSignalChord(k) && !hasDuplicateModifier(k) && rexChordRE.MatchString(k) {
+		return k, nil
+	}
+
+	return "", fmt.Errorf("%w: unsupported key %q", runtime.ErrForbiddenFlag, key)
 }
 
 // NormalizeMissionInput normalizes line endings and validates a chat message

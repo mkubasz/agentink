@@ -221,3 +221,22 @@ func TestExportParquet_WritesEveryCodeTableAndCountsMatch(t *testing.T) {
 		t.Fatalf("read back %d %v", n, err)
 	}
 }
+
+//nolint:paralleltest // resets the package-level expected-schema cache before running
+func TestVerify_CancelledFirstCallDoesNotPoisonLaterCalls(t *testing.T) {
+	indexbackup.ResetExpectedSchemaForTest()
+
+	idx, _ := openClean(t)
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := indexbackup.Verify(cancelled, idx); err == nil {
+		t.Fatal("Verify with cancelled context unexpectedly succeeded")
+	}
+
+	v, err := indexbackup.Verify(context.Background(), idx)
+	if err != nil || !v.Clean || len(v.Problems) != 0 {
+		t.Fatalf("subsequent Verify after cancelled call failed: v=%+v err=%v", v, err)
+	}
+}

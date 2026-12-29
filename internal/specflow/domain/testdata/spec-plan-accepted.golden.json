@@ -1,0 +1,20 @@
+{
+  "spec_id": "INK-70",
+  "rows": [
+    {
+      "id": "G4",
+      "behaviour": "specguard passes",
+      "where": "local",
+      "command": "just test-one ./internal/platform/specguard TestRun_Outcomes"
+    }
+  ],
+  "tasks": [
+    "1. Port specguard"
+  ],
+  "gate_command": "just gate",
+  "folder": "/repo/agentink",
+  "fingerprint": "0123456789abcdef0123456789abcdef01234567",
+  "dropped": [
+    "G0"
+  ]
+}

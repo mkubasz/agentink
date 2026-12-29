@@ -1,0 +1,2 @@
+{"kind":"decision","spec_id":"SHP-21","round_id":"hours-1","title":"Do we open on Sunday?","body":"Nobody asked for it yet.",
+ "options":[{"key":"A","label":"No","recommended":true},{"key":"B","label":"Yes, in summer"}]}

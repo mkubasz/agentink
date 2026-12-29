@@ -408,6 +408,7 @@ export function createMissionsController(deps) {
       activity_tool: m.activity_tool || '',
       activity_detail: m.activity_detail || '',
       wait_keys: Array.isArray(m.wait_keys) ? m.wait_keys : [],
+      pending_permissions: Array.isArray(m.pending_permissions) ? m.pending_permissions : [],
       activity_label: activityText,
       has_subagents: active && hasSubagents,
       subagent_count: active ? subagentCount : 0,
@@ -951,6 +952,7 @@ export function createMissionsController(deps) {
                 activityTool: run.activity_tool,
                 activityDetail: run.activity_detail,
                 waitKeys: run.wait_keys,
+                pendingPermissions: run.pending_permissions,
                 awaitingPermission: run.needs_permission,
               }),
           },
@@ -1677,7 +1679,7 @@ export function createMissionsController(deps) {
     sendBtn.textContent = isSending ? 'Sending…' : 'Send';
 
     const permSpec = run.needs_permission
-      ? permissionQuickActions(run.wait_keys, run.activity_tool, run.activity_detail)
+      ? permissionQuickActions(run.wait_keys, run.activity_tool, run.activity_detail, run.pending_permissions)
       : null;
 
     if (permSpec) {
@@ -1693,6 +1695,10 @@ export function createMissionsController(deps) {
       if (permSpec) {
         setChildren(
           quickEl,
+          permSpec.queuedCount > 0 ? el('span', { class: 'pill' }, `+${permSpec.queuedCount} queued`) : null,
+          permSpec.lastKeySent
+            ? el('span', { class: 'mono-meta' }, `Sent "${permSpec.lastKeySent}" · click again if terminal still asks`)
+            : null,
           permSpec.detail ? el('code', { class: 'mission-perm-inline-cmd' }, permSpec.detail) : null,
           ...permSpec.buttons.map((b) =>
             el(

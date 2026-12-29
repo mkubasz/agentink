@@ -13,10 +13,10 @@ itself (`session` mode) or hands it whole to the actor's subagent with the paths
 and the snippets (`subagents` mode).
 
 ## Session
-Before the actor: `open_note analyst hard "Analyst — why"`, `move_card Analyst`,
-`bump analyst doing "analyst started"`. Questions and findings as the loop says.
-After the feedback: `move_card Researcher`,
-`bump researcher doing "analyst done: <one line>"`. Then, at `high`, stop:
+Before the actor: `open_note analyst hard "Analyst — why"`,
+`bump analyst doing "analyst started"`, `move_card Analyst`. Questions and findings as the loop says.
+After the feedback: `bump researcher doing "analyst done: <one line>"`,
+`move_card Researcher`. Then, at `high`, stop:
 `/compact $ID: researcher next`, then `/spec $ID`. At `medium` the researcher
 follows in the same run.
 
@@ -43,8 +43,8 @@ it belongs to and the product as it is, answer in `## Work`:
    does not: `set_level <level> "analyst: <why>"` — up at any time; down only
    when the owner did not set it (the script refuses otherwise). Down to `light`
    means the rest of the flow is the architect as planner: say so in Feedback,
-   and the researcher is skipped (`move_card Architect`, `bump architect doing
-   "analyst done, lowered to light: <one line>"`).
+   and the researcher is skipped (`bump architect doing
+   "analyst done, lowered to light: <one line>"`, `move_card Architect`).
 
 The analyst's work is short; a long one is the researcher's.
 

@@ -1,0 +1,19 @@
+{
+  "spec_id": "INK-70",
+  "folder": "/repo/agentink",
+  "fingerprint": "0123456789abcdef0123456789abcdef01234567",
+  "commit": "9129209",
+  "rows": [
+    {
+      "id": "G4",
+      "behaviour": "specguard passes",
+      "where": "local",
+      "command": "just test-one ./internal/platform/specguard TestRun_Outcomes",
+      "state": "confirmed",
+      "basis": "ran",
+      "result_id": "01JTESTRESULT0000000000001",
+      "at": "2026-12-29T12:00:00Z"
+    }
+  ],
+  "closed": true
+}

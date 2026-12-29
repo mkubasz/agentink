@@ -5,14 +5,13 @@ import (
 	"encoding/hex"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/specguard"
 )
 
 const (
-	specCardMarker  = "<!-- spec-card -->"
 	specQueueMarker = "<!-- spec-queue -->"
 	fmFence         = "---"
 )
@@ -54,11 +53,11 @@ func ParseSpecFile(project, relPath string, data []byte, archived bool) (ParsedS
 // using the supplied workflow definition.
 func ParseSpecFileWithWorkflow(project, relPath string, data []byte, archived bool, wf api.WorkflowDefinition) (ParsedSpec, bool) {
 	text := string(data)
-	if !hasMarkerLine(text, specCardMarker) {
+	if !specguard.HasMarker(text, specguard.CardMarker) {
 		return ParsedSpec{}, false
 	}
 
-	fm, body := parseFrontmatter(text)
+	fm, body := specguard.Frontmatter(text)
 
 	id := fm["id"]
 	if id == "" {
@@ -134,9 +133,9 @@ func ParseSpecFileWithWorkflow(project, relPath string, data []byte, archived bo
 // markdown H1 heading and computing the raw file's SHA-256 plan_hash (ADR 0020).
 func ParsePlanFile(project, relPath string, data []byte) (api.PlanView, bool) {
 	text := string(data)
-	fm, body := parseFrontmatter(text)
+	fm, body := specguard.Frontmatter(text)
 
-	if !hasMarkerLine(body, specQueueMarker) {
+	if !specguard.HasMarker(body, specQueueMarker) {
 		return api.PlanView{}, false
 	}
 
@@ -168,110 +167,6 @@ func ParsePlanFile(project, relPath string, data []byte) (api.PlanView, bool) {
 		TotalCount: len(items),
 		Items:      items,
 	}, true
-}
-
-func hasMarkerLine(text, marker string) bool {
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) == marker {
-			return true
-		}
-	}
-
-	return false
-}
-
-func parseFrontmatter(text string) (map[string]string, string) {
-	fm := map[string]string{}
-
-	lines := strings.Split(text, "\n")
-	if len(lines) < 3 || strings.TrimSpace(lines[0]) != fmFence {
-		return fm, text
-	}
-
-	end := -1
-
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == fmFence {
-			end = i
-
-			break
-		}
-
-		k, v, ok := strings.Cut(lines[i], ":")
-		if !ok {
-			continue
-		}
-
-		key := strings.TrimSpace(k)
-		val := parseYAMLScalar(v)
-
-		if key != "" {
-			fm[key] = val
-		}
-	}
-
-	if end == -1 {
-		return fm, text
-	}
-
-	return fm, strings.Join(lines[end+1:], "\n")
-}
-
-func parseYAMLScalar(raw string) string {
-	s := strings.TrimSpace(raw)
-	if strings.HasPrefix(s, `"`) {
-		if end := findQuotedEnd(s, '"'); end > 0 {
-			if unq, err := strconv.Unquote(s[:end+1]); err == nil {
-				return unq
-			}
-
-			return s[1:end]
-		}
-	}
-
-	if strings.HasPrefix(s, "'") {
-		if end := strings.Index(s[1:], "'"); end >= 0 {
-			return s[1 : end+1]
-		}
-	}
-
-	return strings.Trim(stripInlineComment(s), `"'`)
-}
-
-func findQuotedEnd(s string, quote byte) int {
-	escaped := false
-
-	for i := 1; i < len(s); i++ {
-		if escaped {
-			escaped = false
-
-			continue
-		}
-
-		if s[i] == '\\' {
-			escaped = true
-
-			continue
-		}
-
-		if s[i] == quote {
-			return i
-		}
-	}
-
-	return -1
-}
-
-func stripInlineComment(val string) string {
-	if strings.HasPrefix(val, "[") {
-		return val
-	}
-
-	if idx := strings.Index(val, " #"); idx >= 0 {
-		return strings.TrimSpace(val[:idx])
-	}
-
-	return val
 }
 
 func parseInlineList(raw string) []string {

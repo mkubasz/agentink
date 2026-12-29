@@ -38,7 +38,7 @@ export function node(tag = 'div') {
     setCustomValidity() {},
     showModal() { this.open = true; },
     close() { this.open = false; },
-    focus() {},
+    focus() { globalThis.document.activeElement = this; },
     scrollIntoView() {},
   };
 }

@@ -763,6 +763,85 @@ dialog.sheet-dialog::backdrop {
   text-decoration: line-through;
 }
 
+/* The gate rows of a spec: what each rests on, and the owner's own result (INK-2) */
+.check-body,
+.check-list,
+.check-row,
+.check-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.check-row {
+  padding: 8px 0;
+  border-top: 1px dotted var(--border);
+  font-size: 14px;
+}
+
+.check-head,
+.check-title,
+.check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.check-row .mono-meta,
+.check-head .mono-meta,
+.check-note,
+.check-words {
+  overflow-wrap: anywhere;
+}
+
+.check-behaviour {
+  flex: 1 1 16rem;
+}
+
+.check-words {
+  margin: 0;
+}
+
+.check-note {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.check-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 10px;
+}
+
+.check-details {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.check-details > summary {
+  width: fit-content;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.check-form .text-input:user-invalid,
+.check-form .text-input[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+
+#s-action-error > p,
+#s-action-error > ul {
+  margin: 0 0 4px;
+}
+
 .linked-questions {
   display: flex;
   flex-direction: column;

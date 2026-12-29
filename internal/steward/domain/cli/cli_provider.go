@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -30,6 +31,8 @@ type Provider struct {
 	cfg      provider.Config
 	lookPath func(string) (string, error)
 	workDir  string
+	timeout  time.Duration
+	onStdin  bool
 }
 
 // NewCLIProvider builds a local CLI streaming provider adapter.
@@ -43,6 +46,8 @@ func NewCLIProvider(cfg provider.Config, opts provider.FactoryOptions) *Provider
 		cfg:      cfg,
 		lookPath: lp,
 		workDir:  opts.WorkDir,
+		timeout:  cmp.Or(opts.Timeout, provider.DefaultRequestTimeout),
+		onStdin:  opts.PromptOnStdin,
 	}
 }
 
@@ -69,20 +74,10 @@ func (p *Provider) StreamChat(
 		return err
 	}
 
-	prompt := BuildCLIPromptEnvelope(req)
-	args := p.buildArgs(req, prompt)
-
-	runCtx, cancel := context.WithTimeout(ctx, provider.DefaultRequestTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(context.Background(), binPath, args...) //nolint:gosec // operator-configured local CLI binary; lifecycle managed via -pgid teardown
-	prepareProcessGroup(cmd)
-
-	if p.workDir != "" {
-		cmd.Dir = p.workDir
-	}
-
-	cmd.Env = p.buildEnv()
+	cmd := p.command(binPath, req)
 
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
@@ -163,6 +158,28 @@ func (p *Provider) StreamChat(
 	}
 
 	return emit(api.StewardStreamChunk{Type: provider.ChunkDone, SessionMode: provider.SessionModeOneshot})
+}
+
+// command is the program with its prompt, given on stdin or as an argument.
+func (p *Provider) command(binPath string, req provider.ChatRequest) *exec.Cmd {
+	var (
+		args  []string
+		stdin io.Reader
+	)
+
+	prompt := BuildCLIPromptEnvelope(req)
+	if p.takesStdin() {
+		args, stdin = p.buildStdinArgs(req), strings.NewReader(prompt)
+	} else {
+		args = p.buildArgs(req, prompt)
+	}
+
+	cmd := exec.CommandContext(context.Background(), binPath, args...) //nolint:gosec // operator-configured local CLI binary; lifecycle managed via -pgid teardown
+	prepareProcessGroup(cmd)
+
+	cmd.Dir, cmd.Env, cmd.Stdin = p.workDir, p.buildEnv(), stdin
+
+	return cmd
 }
 
 // TestConnection verifies the CLI binary (and optional live ping).

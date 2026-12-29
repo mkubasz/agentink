@@ -71,11 +71,9 @@ func (m *Module) RegisterProjections(b *bus.Bus) {
 // RegisterReactions is empty: the projects context has no live side effect.
 func (m *Module) RegisterReactions(*bus.Bus) {}
 
-// RegisterRoutes adds what the socket and the loopback listener serve alike:
-// the reads, and registering a project.
+// RegisterRoutes adds what the socket and the web surface serve alike: reads.
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/projects", m.list)
-	mux.Handle("POST /v1/projects", m.register)
 	mux.Handle("GET /v1/villages", http.HandlerFunc(m.village.HandleList))
 	mux.Handle("GET /v1/village-styles", http.HandlerFunc(m.village.HandleStyles))
 	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(m.village.HandleGet))
@@ -89,13 +87,15 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 // RegisterSocketRoutes adds the writes of the Unix socket. The module map is
 // written from the panel only (ADR 0021), so it has no route here.
 func (m *Module) RegisterSocketRoutes(mux *http.ServeMux) {
+	mux.Handle("POST /v1/projects", m.register)
 	mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(m.village.HandlePut))
 	mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(m.village.HandleDelete))
 	mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(m.village.HandleGenerate))
 }
 
-// RegisterWebRoutes adds the writes of the loopback listener behind guard (ADR 0013).
+// RegisterWebRoutes adds the writes of the web surface behind guard (ADR 0013, ADR 0076).
 func (m *Module) RegisterWebRoutes(mux *http.ServeMux, guard func(http.Handler) http.Handler) {
+	mux.Handle("POST /v1/projects", guard(m.register))
 	mux.Handle("PUT /v1/projects/{slug}/village", guard(http.HandlerFunc(m.village.HandlePut)))
 	mux.Handle("DELETE /v1/projects/{slug}/village", guard(http.HandlerFunc(m.village.HandleDelete)))
 	mux.Handle("POST /v1/projects/{slug}/village/generate", guard(http.HandlerFunc(m.village.HandleGenerate)))

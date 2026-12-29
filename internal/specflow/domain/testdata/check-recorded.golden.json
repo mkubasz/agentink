@@ -1,0 +1,20 @@
+{
+  "spec_id": "INK-70",
+  "row": "G4",
+  "identity": "sha256:row-id-1",
+  "command": "just test-one ./internal/platform/specguard TestRun_Outcomes",
+  "result_id": "01JTESTRESULT0000000000001",
+  "basis": "ran",
+  "outcome": "confirmed",
+  "exit_code": 0,
+  "folder": "/repo/agentink",
+  "fingerprint": "0123456789abcdef0123456789abcdef01234567",
+  "tail": "PASS",
+  "evidence": [
+    {
+      "path": "evidence/g4.png",
+      "size": 42,
+      "sha256": "abcdef0123456789"
+    }
+  ]
+}

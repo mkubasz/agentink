@@ -49,6 +49,7 @@ import (
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 	scoutmodule "github.com/mkubasz/agentink/internal/scout/module"
+	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
@@ -244,6 +245,7 @@ func (a *App) subscribeProjections() {
 	}
 
 	a.agentsModule.RegisterProjections(a.bus)
+	a.specflowModule.RegisterProjections(a.bus)
 	a.scoutModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
 		if err := a.duck.ApplyEvent(ctx, e); err != nil {
@@ -280,6 +282,10 @@ func (a *App) wireReactors() {
 		msg := api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At}
 		if e.Type == agentruntime.EventDeliveryFailed {
 			msg.Reason = extractDeliveryFailedReason(e.Data)
+		}
+
+		if specdomain.ChangesChecks(e.Type) {
+			msg.Type = eventSpecChecksChanged
 		}
 
 		a.sse.Publish(msg)
@@ -575,9 +581,9 @@ func (a *App) wireOptionalWorkers() {
 }
 
 // scoutSandboxRunner is the OpenShell runner when agents launch or the web
-// surface is on, otherwise nil.
+// surface (TCP or Wails web.sock) is on, otherwise nil (ADR 0076).
 func (a *App) scoutSandboxRunner() scoutdomain.SandboxRunner {
-	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
+	if a.cfg.EnableAgentLaunch || a.cfg.WebSocketPath != "" || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
 		return scoutmanage.NewOpenShellSandboxRunner(scoutmanage.OpenShellSandboxRunnerOptions{})
 	}
 
@@ -886,7 +892,7 @@ func (a *App) closeModules() []error {
 		a.specflowModule, a.projectsModule,
 	}
 
-	if a.hostsModule != nil { // a composed profile has no machines
+	if a.isDefault() && a.hostsModule != nil { // host-level machines outlive non-default profiles
 		closers = append(closers, a.hostsModule)
 	}
 

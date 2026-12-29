@@ -545,3 +545,213 @@ func TestOutbox_ConfirmedAnswerWithoutIntentAsksTheOwner(t *testing.T) {
 
 	again.w.Close()
 }
+
+type noopHosts struct{}
+
+func (noopHosts) SendAnswers(context.Context, string, deliveranswer.HostAnswers) error { return nil }
+
+// A4: remote-host questions do not record outbox intents, so settleLost on
+// restart must skip OrchestratorHost questions rather than emitting bogus
+// DeliveryFailed (orchestrator: "rex") events.
+func TestWorker_SettleLostSkipsHost(t *testing.T) {
+	t.Parallel()
+
+	const (
+		qHost    = "01JBQ4P9V7G3ZK8XW2M5N6C7H1"
+		qLostRex = "01JBQ4P9V7G3ZK8XW2M5N6C7R1"
+		hostRef  = `{"orchestrator":"host","host":"laptop-1","mission_id":"01MISSIONHOST"}`
+	)
+
+	dir := t.TempDir()
+
+	// Seed one completed Rex delivery so the project has outbox inUse=true.
+	first := start(t, dir)
+	first.ask(t, qBlock)
+
+	if err := first.bus.Publish(t.Context(), confirmedEnvelope(qBlock, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+
+	first.stop(t)
+
+	// Append one confirmed remote-host question and one confirmed Rex question
+	// with no outbox intents.
+	store, err := eventlog.OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	at := time.Date(2026, 12, 26, 12, 5, 0, 0, time.UTC)
+	for _, env := range []eventlog.Envelope{
+		askedEnvelope(t, qHost, hostRef, at),
+		confirmedEnvelope(qHost, at.Add(time.Second)),
+		askedEnvelope(t, qLostRex, outboxAgent, at.Add(2*time.Second)),
+		confirmedEnvelope(qLostRex, at.Add(3*time.Second)),
+	} {
+		if err := store.Append(env); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restart with BOTH Rex and Hosts enabled so w.takes(ref) is true for both.
+	reopen, err := eventlog.OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = reopen.Close() }()
+
+	b := bus.New(reopen, slog.New(slog.DiscardHandler))
+	refs := runtime.NewRefs()
+	x := outbox.New(outbox.Options{Kind: deliveranswer.OutboxKind, Bus: b})
+	rec := &callRecorder{}
+	w := deliveranswer.New(deliveranswer.Options{
+		Bus: b, Refs: refs, Outbox: x, Hosts: noopHosts{}, CmdTimeout: 2 * time.Second, Runner: rec.run,
+		Now: func() time.Time { return at.Add(time.Minute) },
+	})
+
+	defer w.Close()
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+	b.Subscribe("outbox", func(_ context.Context, e eventlog.Envelope) error { return x.Apply(e) },
+		outbox.EventIntent, outbox.EventAttempted, outbox.EventCompleted)
+	b.Subscribe("agents.deliveranswer.state", func(_ context.Context, e eventlog.Envelope) error { return w.Apply(e) },
+		outbox.EventIntent, runtime.EventConfirmed, mission.EventBatchConfirmed, runtime.EventDelivered, runtime.EventDeliveryFailed)
+
+	if err := reopen.ReplayAll(func(e eventlog.Envelope) error { b.Replay(t.Context(), e); return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := w.Recover(t.Context())
+	if err != nil || n != 1 {
+		t.Fatalf("Recover = (%d, %v), want (1, nil) for Rex only", n, err)
+	}
+
+	var failedSubjects []string
+
+	_ = reopen.ReplayAll(func(e eventlog.Envelope) error {
+		if e.Type == runtime.EventDeliveryFailed {
+			failedSubjects = append(failedSubjects, e.Subject)
+		}
+
+		return nil
+	})
+
+	if !slices.Equal(failedSubjects, []string{"question/" + qLostRex}) {
+		t.Fatalf("DeliveryFailed subjects = %v, want only %q", failedSubjects, "question/"+qLostRex)
+	}
+}
+
+type blockOnCompleteBus struct {
+	inner           *bus.Bus
+	blockOnce       sync.Once
+	enteredComplete chan struct{}
+	releaseComplete chan struct{}
+}
+
+func (b *blockOnCompleteBus) Publish(ctx context.Context, e eventlog.Envelope) error {
+	if e.Type == outbox.EventCompleted {
+		b.blockOnce.Do(func() {
+			close(b.enteredComplete)
+			<-b.releaseComplete
+		})
+	}
+
+	return b.inner.Publish(ctx, e)
+}
+
+// A5: deliver() clears in-flight before outbox.Complete() so the owner may
+// retry immediately; the deferred clearInFlight() in deliverSerialized must not
+// clobber that new RetryQuestion's in-flight guard.
+func TestWorker_RetryInFlightNotClobbered(t *testing.T) {
+	t.Parallel()
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = store.Close() }()
+
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	bb := &blockOnCompleteBus{
+		inner:           b,
+		enteredComplete: make(chan struct{}),
+		releaseComplete: make(chan struct{}),
+	}
+
+	refs := runtime.NewRefs()
+	x := outbox.New(outbox.Options{Kind: deliveranswer.OutboxKind, Bus: bb})
+
+	var (
+		runMu           sync.Mutex
+		runCount        int
+		enteredRetryRun = make(chan struct{})
+		releaseRetryRun = make(chan struct{})
+	)
+
+	runner := func(context.Context, ...string) error {
+		runMu.Lock()
+		runCount++
+		n := runCount
+		runMu.Unlock()
+
+		// Calls 1 & 2 are send + send-key of the initial delivery.
+		// Call 3 is the manual retry's send; pause it so the retry stays in-flight.
+		if n == 3 {
+			close(enteredRetryRun)
+			<-releaseRetryRun
+		}
+
+		return nil
+	}
+
+	at := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	w := deliveranswer.New(deliveranswer.Options{
+		Bus: bb, Refs: refs, Outbox: x, Concurrency: 1, CmdTimeout: 5 * time.Second, Runner: runner,
+		Now: func() time.Time { return at },
+	})
+
+	defer w.Close()
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+	b.Subscribe("outbox", func(_ context.Context, e eventlog.Envelope) error { return x.Apply(e) },
+		outbox.EventIntent, outbox.EventAttempted, outbox.EventCompleted)
+	b.Subscribe("agents.deliveranswer.state", func(_ context.Context, e eventlog.Envelope) error { return w.Apply(e) },
+		outbox.EventIntent, runtime.EventConfirmed, mission.EventBatchConfirmed, runtime.EventDelivered, runtime.EventDeliveryFailed)
+	b.React("agents.deliveranswer", w.Handle, runtime.EventConfirmed)
+
+	if err := b.Publish(t.Context(), askedEnvelope(t, qBlock, outboxAgent, at)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Publish(t.Context(), confirmedEnvelope(qBlock, at.Add(time.Second))); err != nil {
+		t.Fatal(err)
+	}
+
+	// Wait until job #1 has cleared its own in-flight flag and is inside outbox.Complete.
+	<-bb.enteredComplete
+
+	// Enqueue manual retry #1 while job #1 has not yet exited deliverSerialized.
+	if err := w.RetryQuestion(t.Context(), testProject, qBlock); err != nil {
+		t.Fatalf("first RetryQuestion: %v", err)
+	}
+
+	// Let job #1 exit deliverSerialized (running its deferred clearInFlight).
+	close(bb.releaseComplete)
+
+	// Wait until retry #1 is actively running in runner (proving job #1's defer ran).
+	<-enteredRetryRun
+
+	// A concurrent second RetryQuestion must still be rejected as in-flight.
+	if err := w.RetryQuestion(t.Context(), testProject, qBlock); !errors.Is(err, deliveranswer.ErrRetryAlreadyInFlight) {
+		close(releaseRetryRun)
+		t.Fatalf("second RetryQuestion err = %v, want ErrRetryAlreadyInFlight (inFlight clobbered!)", err)
+	}
+
+	close(releaseRetryRun)
+}

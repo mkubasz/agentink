@@ -66,7 +66,7 @@ func TestActivityStateDeciderIgnoresLateRecords(t *testing.T) {
 
 	cur := State{State: ActivityAwaitingPrompt, Since: t0.Add(10 * time.Second)}
 
-	if next, changed := DecideActivityState(cur, at(api.ActivityToolEnd, 9)); changed || next != cur {
+	if next, changed := DecideActivityState(cur, at(api.ActivityToolEnd, 9)); changed || !activityStateEqual(next, cur) {
 		t.Fatalf("late record moved the state: %+v", next)
 	}
 }
@@ -211,5 +211,157 @@ func TestDecideActivityState_PermissionHoldsUntilItsOwnCallEnds(t *testing.T) {
 		if held := next.State == ActivityAwaitingPermission && next.ToolCallID == "c1"; held != tc.hold {
 			t.Errorf("%s: state %+v, hold=%v want %v", tc.name, next, held, tc.hold)
 		}
+	}
+}
+
+func assertAwaitingCall(t *testing.T, label string, st State, changed bool, wantCall string, wantLen int) {
+	t.Helper()
+
+	if !changed || st.State != ActivityAwaitingPermission || st.ToolCallID != wantCall || len(st.PendingPermissions) != wantLen {
+		t.Fatalf("%s = (%+v, %v), want awaiting_permission call=%q len=%d", label, st, changed, wantCall, wantLen)
+	}
+}
+
+// Two parallel BypassSandbox commands both remain tracked in FIFO order
+// regardless of completion order or slight hook arrival timestamp skew.
+func TestDecideActivityState_ParallelPermissionQueue(t *testing.T) {
+	t.Parallel()
+
+	c1 := api.MissionActivity{
+		At: t0.Add(2 * time.Second), Agent: AgentAgy, Kind: api.ActivityToolStart,
+		Tool: toolRunCommand, ToolCallID: "c1",
+		Input: &api.ClippedText{Text: `{"BypassSandbox":true,"CommandLine":"agentink-cli spec move INK-70 researcher"}`},
+	}
+	c2 := api.MissionActivity{
+		At: t0.Add(2*time.Second - 5*time.Millisecond), Agent: AgentAgy, Kind: api.ActivityToolStart,
+		Tool: toolRunCommand, ToolCallID: "c2",
+		Input: &api.ClippedText{Text: `{"BypassSandbox":true,"CommandLine":"flow.sh && move_card Researcher"}`},
+	}
+
+	st, changed := DecideActivityState(State{State: ActivityWorking, Since: t0}, c1)
+	assertAwaitingCall(t, "after c1 start", st, changed, "c1", 1)
+
+	st, changed = DecideActivityState(st, c2)
+	assertAwaitingCall(t, "after c2 start", st, changed, "c1", 2)
+
+	// If c2 finishes first, c1 stays at the head.
+	afterC2End, changed := DecideActivityState(st, api.MissionActivity{
+		At: t0.Add(5 * time.Second), Agent: AgentAgy, Kind: api.ActivityToolEnd, Tool: toolRunCommand, ToolCallID: "c2",
+	})
+	assertAwaitingCall(t, "after c2 end", afterC2End, changed, "c1", 1)
+
+	// If c1 finishes first, c2 is promoted to the head.
+	afterC1End, changed := DecideActivityState(st, api.MissionActivity{
+		At: t0.Add(5 * time.Second), Agent: AgentAgy, Kind: api.ActivityToolEnd, Tool: toolRunCommand, ToolCallID: "c1",
+	})
+	assertAwaitingCall(t, "after c1 end", afterC1End, changed, "c2", 1)
+
+	if afterC1End.Detail != "flow.sh && move_card Researcher" {
+		t.Fatalf("promoted detail = %q", afterC1End.Detail)
+	}
+
+	// Once c2 ends too, state returns to working with empty queue.
+	done, changed := DecideActivityState(afterC1End, api.MissionActivity{
+		At: t0.Add(8 * time.Second), Agent: AgentAgy, Kind: api.ActivityToolEnd, Tool: toolRunCommand, ToolCallID: "c2",
+	})
+	if !changed || done.State != ActivityWorking || len(done.PendingPermissions) != 0 {
+		t.Fatalf("after c2 end = (%+v, %v), want working with empty queue", done, changed)
+	}
+}
+
+// Even if BypassSandbox is clipped out of Input, agy.Provider's Text preview
+// still flags the command as a permission wait.
+func TestDecideActivityState_AgyClippedTextFallbackIsPermission(t *testing.T) {
+	t.Parallel()
+
+	rec := api.MissionActivity{
+		At: t0.Add(time.Second), Agent: AgentAgy, Kind: api.ActivityToolStart,
+		Tool: toolRunCommand, ToolCallID: "c-clip",
+		Input: &api.ClippedText{Text: `{"CommandLine":"very long …[clipped]…"}`, Clipped: true},
+		Text:  &api.ClippedText{Text: "flow.sh && move_card Researcher"},
+	}
+
+	next, changed := DecideActivityState(State{State: ActivityWorking, Since: t0}, rec)
+	if !changed || next.State != ActivityAwaitingPermission || next.Detail != "flow.sh && move_card Researcher" {
+		t.Fatalf("clipped text fallback = (%+v, %v), want awaiting_permission with text detail", next, changed)
+	}
+}
+
+// Answering a tool-backed permission rotates across parallel waits instead of
+// dropping the remaining call before PostToolUse confirms completion.
+func TestDecideInputWaitTransition_RotatesParallelToolBackedWaits(t *testing.T) {
+	t.Parallel()
+
+	keys := []api.KeyAction{{Key: "1", Answers: true}}
+	p1 := api.PendingPermission{Tool: toolRunCommand, Detail: "agentink-cli spec move", ToolCallID: "c1", Since: t0}
+	p2 := api.PendingPermission{Tool: toolRunCommand, Detail: "flow.sh", ToolCallID: "c2", Since: t0.Add(18 * time.Millisecond)}
+	both := State{
+		State: ActivityAwaitingPermission, Tool: p1.Tool, Detail: p1.Detail,
+		ToolCallID: p1.ToolCallID, Since: p1.Since, PendingPermissions: []api.PendingPermission{p1, p2},
+	}
+
+	click := t0.Add(10 * time.Second)
+	rotated, changed := DecideInputWaitTransition(both, keys, "1", true, click)
+	assertAwaitingCall(t, "rotated", rotated, changed, "c2", 2)
+
+	tail := rotated.PendingPermissions[1]
+	if tail.LastKeySent != "1" || tail.LastKeySentAt == nil || !tail.LastKeySentAt.Equal(click) {
+		t.Fatalf("c1 missing LastKeySent metadata: %+v", tail)
+	}
+}
+
+// Answering a single tool-backed permission keeps it tracked with LastKeySentAt,
+// while untagged waits clear to working immediately.
+func TestDecideInputWaitTransition_SingleCooldownAndUntaggedClear(t *testing.T) {
+	t.Parallel()
+
+	keys := []api.KeyAction{{Key: "1", Answers: true}}
+	p2 := api.PendingPermission{Tool: toolRunCommand, Detail: "flow.sh", ToolCallID: "c2", Since: t0}
+	single := State{
+		State: ActivityAwaitingPermission, Tool: p2.Tool, Detail: p2.Detail,
+		ToolCallID: p2.ToolCallID, Since: p2.Since, PendingPermissions: []api.PendingPermission{p2},
+	}
+
+	click := t0.Add(20 * time.Second)
+	cooled, changed := DecideInputWaitTransition(single, keys, "1", true, click)
+	assertAwaitingCall(t, "cooled", cooled, changed, "c2", 1)
+
+	if cooled.PendingPermissions[0].LastKeySent != "1" || cooled.PendingPermissions[0].LastKeySentAt == nil || !cooled.PendingPermissions[0].LastKeySentAt.Equal(click) {
+		t.Fatalf("cooled pending = %+v", cooled.PendingPermissions[0])
+	}
+
+	untagged := State{State: ActivityAwaitingPermission, Tool: toolRunCommand, Since: t0}
+	if cleared, ok := DecideInputWaitTransition(untagged, keys, "1", true, click); !ok || cleared.State != ActivityWorking {
+		t.Fatalf("untagged permission = (%+v, %v), want working", cleared, ok)
+	}
+}
+
+func TestDecideActivityState_UntaggedPermissionQueueIsCapped(t *testing.T) {
+	t.Parallel()
+
+	cur := State{
+		State:      ActivityAwaitingPermission,
+		Tool:       toolRunCommand,
+		Detail:     "tagged",
+		ToolCallID: "c1",
+		Since:      t0,
+		PendingPermissions: []api.PendingPermission{
+			{Tool: toolRunCommand, Detail: "tagged", ToolCallID: "c1", Since: t0},
+		},
+	}
+
+	for i := range maxPendingPermissions + 10 {
+		rec := api.MissionActivity{
+			At:   t0.Add(time.Duration(i+1) * time.Millisecond),
+			Kind: api.ActivityPermissionRequest,
+			Tool: toolRunCommand,
+			Text: &api.ClippedText{Text: "untagged-" + string(rune('a'+(i%26)))},
+		}
+		next, _ := DecideActivityState(cur, rec)
+		cur = next
+	}
+
+	if len(cur.PendingPermissions) != maxPendingPermissions {
+		t.Fatalf("len(PendingPermissions) = %d, want cap %d", len(cur.PendingPermissions), maxPendingPermissions)
 	}
 }

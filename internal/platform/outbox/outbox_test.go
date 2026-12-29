@@ -396,3 +396,53 @@ func TestComplete_IsIdempotent(t *testing.T) {
 		t.Fatalf("%d completions written, want 1", completed)
 	}
 }
+
+func TestComplete_PublishFailureRollsBackSoRetrySucceeds(t *testing.T) {
+	t.Parallel()
+
+	j, g := &journal{}, &ids{}
+	x := newExecutor(j, "answer", g)
+
+	in, _, err := x.Record(t.Context(), request("EV1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := x.Begin(t.Context(), in.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	j.mu.Lock()
+	j.failing = true
+	j.mu.Unlock()
+
+	if err := x.Complete(t.Context(), in.ID, outbox.Done, "ok"); err == nil {
+		t.Fatal("Complete succeeded on a failing log")
+	}
+
+	got, _ := x.Get(in.ID)
+	if got.Completed {
+		t.Fatalf("failed Complete left intent marked completed: %+v", got)
+	}
+
+	if pending := x.Pending(); len(pending) != 1 || pending[0].ID != in.ID {
+		t.Fatalf("pending after failed Complete = %+v, want %s", pending, in.ID)
+	}
+
+	j.mu.Lock()
+	j.failing = false
+	j.mu.Unlock()
+
+	if err := x.Complete(t.Context(), in.ID, outbox.Done, "ok"); err != nil {
+		t.Fatalf("retry Complete failed: %v", err)
+	}
+
+	got, _ = x.Get(in.ID)
+	if !got.Completed || got.Outcome != outbox.Done {
+		t.Fatalf("intent after retry = %+v", got)
+	}
+
+	if pending := x.Pending(); len(pending) != 0 {
+		t.Fatalf("pending after retry = %+v, want empty", pending)
+	}
+}

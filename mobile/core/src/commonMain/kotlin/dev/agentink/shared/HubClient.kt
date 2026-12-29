@@ -43,7 +43,11 @@ class HubClient(
     }
 
     suspend fun isLive(): Boolean {
-        val response = httpClient.get("${config.normalizedBaseUrl}/healthz/live")
+        val response = httpClient.get("${config.normalizedBaseUrl}/healthz/live") {
+            config.bearerToken?.takeIf { it.isNotBlank() }?.let { token ->
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
+        }
         return response.status.isSuccess()
     }
 

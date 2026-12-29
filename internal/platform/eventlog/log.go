@@ -23,6 +23,7 @@ type Log struct {
 	path     string
 	mu       sync.Mutex
 	f        *os.File
+	closed   bool
 	repaired int64
 }
 
@@ -138,6 +139,10 @@ func (l *Log) Append(e Envelope) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	if l.closed {
+		return ErrClosed
+	}
+
 	if _, err := l.f.Write(b); err != nil {
 		return fmt.Errorf("eventlog: append %s: %w", e.ID, err)
 	}
@@ -153,6 +158,12 @@ func (l *Log) Append(e Envelope) error {
 func (l *Log) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
+	if l.closed {
+		return nil
+	}
+
+	l.closed = true
 
 	if err := l.f.Close(); err != nil {
 		return fmt.Errorf("eventlog: close %s: %w", l.path, err)

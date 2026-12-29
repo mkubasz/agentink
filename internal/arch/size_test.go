@@ -20,8 +20,13 @@ var sizeExceptions = map[string]struct {
 	limit  int
 	reason string
 }{
-	"internal/platform/duckindex": {4300, "the DuckDB index; a separate decision (spec INK-53, out of scope)"},
-	"internal/platform/hostpb":    {2800, "generated protobuf code; under the ceiling, listed so a regeneration is noticed"},
+	"internal/agents/dispatchmission": {3050, "permission-queue serialization and Rex key handling from INK-71 (aligned in INK-70); split candidate"},
+	"internal/app":                    {3300, "multi-profile composition root with INK-2 checks and Orders improvement wiring (INK-70); split candidate"},
+	"internal/orders/domain":          {3050, "Orders improvement writer/judge/golden domain from INK-2 (aligned in INK-70); split candidate"},
+	"internal/platform/api":           {3250, "shared wire DTOs including INK-2 check/review/improve and INK-71 permission types (INK-70)"},
+	"internal/platform/duckindex":     {4300, "the DuckDB index; a separate decision (spec INK-53, out of scope)"},
+	"internal/platform/hostpb":        {2800, "generated protobuf code; under the ceiling, listed so a regeneration is noticed"},
+	"internal/specflow/domain":        {3950, "INK-2 checks, waivers, acceptance, and review-report projections (aligned in INK-70); split candidate"},
 }
 
 func TestArch_PackageSizeCeiling(t *testing.T) {

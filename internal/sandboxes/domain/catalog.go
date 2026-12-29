@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"strconv"
 	"time"
 )
@@ -68,29 +69,69 @@ type Resources struct {
 	GPUCount      int64 `json:"gpuCount,omitempty"`
 }
 
-// overlay returns r with every field o specifies.
+// Validate rejects negative resource values.
+func (r Resources) Validate() error {
+	if r.hasNegative() {
+		return fmt.Errorf("%w: resource values must not be negative", ErrInvalid)
+	}
+
+	return nil
+}
+
+func (r Resources) hasNegative() bool {
+	return r.CPUMillicores < 0 || r.MemoryBytes < 0 || r.DiskBytes < 0 || r.GPUCount < 0
+}
+
+// overlay returns r with every positive field o specifies.
 func (r Resources) overlay(o Resources) Resources {
-	if o.CPUMillicores != 0 {
+	if o.CPUMillicores > 0 {
 		r.CPUMillicores = o.CPUMillicores
 	}
 
-	if o.MemoryBytes != 0 {
+	if o.MemoryBytes > 0 {
 		r.MemoryBytes = o.MemoryBytes
 	}
 
-	if o.DiskBytes != 0 {
+	if o.DiskBytes > 0 {
 		r.DiskBytes = o.DiskBytes
 	}
 
-	if o.GPUCount != 0 {
+	if o.GPUCount > 0 {
 		r.GPUCount = o.GPUCount
 	}
 
 	return r
 }
 
-// within is true when every limit set in max covers r.
+// narrow tightens r using o as an upper bound: a capability report may only lower
+// an operator's configured maximum (or set a limit where none existed), never widen it.
+func (r Resources) narrow(o Resources) Resources {
+	tighter := func(cur, bound int64) int64 {
+		if bound <= 0 {
+			return cur
+		}
+
+		if cur <= 0 || bound < cur {
+			return bound
+		}
+
+		return cur
+	}
+
+	return Resources{
+		CPUMillicores: tighter(r.CPUMillicores, o.CPUMillicores),
+		MemoryBytes:   tighter(r.MemoryBytes, o.MemoryBytes),
+		DiskBytes:     tighter(r.DiskBytes, o.DiskBytes),
+		GPUCount:      tighter(r.GPUCount, o.GPUCount),
+	}
+}
+
+// within is true when r has no negative values and every limit set in maximum covers r.
 func (r Resources) within(maximum Resources) bool {
+	if r.hasNegative() {
+		return false
+	}
+
 	over := func(v, limit int64) bool { return limit > 0 && v > limit }
 
 	return !over(r.CPUMillicores, maximum.CPUMillicores) && !over(r.MemoryBytes, maximum.MemoryBytes) &&

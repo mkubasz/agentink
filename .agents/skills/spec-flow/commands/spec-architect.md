@@ -14,10 +14,13 @@ loop and follows the *Brief* below itself
 (`session` mode) or hands it whole to the actor's subagent (`subagents` mode).
 
 ## Session
-Before: `open_note architect hard "Architect — how"`, `move_card Architect`,
-`bump architect doing "architect started"`. The clarify round here is the big one:
+Before: `open_note architect hard "Architect — how"`, `bump architect doing "architect started"`,
+`move_card Architect`. The clarify round here is the big one:
 every decision point, then, at `high`, the plan and **who builds it**. After the feedback:
-`move_card Developer`, `bump developer doing "architect done: <one line>"`. Then,
+`bump developer doing "architect done: <one line>"`, then `move_card Developer`.
+Where the project guards its moves (`references/shell.md`, *Guarded moves*) run
+`agentink-cli check plan $ID` first and close every gap it names: the bump stops on the same
+ones, and a complete plan is stored as the accepted one. Then,
 at `medium` and `high`, stop: `/compact $ID: developer next`, then `/spec $ID`. At
 `light` the developer follows in the same run.
 

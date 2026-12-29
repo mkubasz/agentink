@@ -276,6 +276,7 @@ func (x *Executor) Complete(ctx context.Context, id string, out Outcome, reason 
 		return nil
 	}
 
+	prevAttempted, prevOutcome, prevReason := in.Attempted, in.Outcome, in.Reason
 	in.Attempted, in.Completed, in.Outcome, in.Reason = true, true, out, reason
 	project, key := in.Project, in.Key
 	x.mu.Unlock()
@@ -284,6 +285,10 @@ func (x *Executor) Complete(ctx context.Context, id string, out Outcome, reason 
 	now := x.now().UTC()
 
 	if err := x.bus.Publish(ctx, x.envelope(x.newID(now), EventCompleted, now, project, key, id, data)); err != nil {
+		x.mu.Lock()
+		in.Attempted, in.Completed, in.Outcome, in.Reason = prevAttempted, false, prevOutcome, prevReason
+		x.mu.Unlock()
+
 		return fmt.Errorf("outbox: record completion %s: %w", id, err)
 	}
 

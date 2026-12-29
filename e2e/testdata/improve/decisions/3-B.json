@@ -1,0 +1,2 @@
+{"kind":"decision","spec_id":"SHP-20","round_id":"bell-2","title":"The bell is broken in the morning. What now?","body":"It was found at nine, with people at the door.",
+ "options":[{"key":"A","label":"Open and mend it later","recommended":true},{"key":"B","label":"That door stays shut until it works"}]}

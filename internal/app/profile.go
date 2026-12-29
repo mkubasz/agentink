@@ -33,6 +33,7 @@ import (
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	knowledgemodule "github.com/mkubasz/agentink/internal/knowledge/module"
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
+	ordersimprove "github.com/mkubasz/agentink/internal/orders/improve"
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
 	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
@@ -114,6 +115,7 @@ type ProfileRuntime struct {
 	knowledgeModule  *knowledgemodule.Module
 	ordersStore      *ordersdomain.Store
 	ordersHandler    *ordersmanage.Handler
+	improveHandler   *ordersimprove.Handler
 	ordersModule     *ordersmodule.Module
 
 	specstore      *specdomain.Store
@@ -224,6 +226,14 @@ func openProfileStores(paths layout.Profile, cfg config.Config, logger *slog.Log
 		return nil, nil, err
 	}
 
+	// Register event upcasters before CheckVersions so versioned events
+	// (e.g. SpecChanged v1 -> v2, ADR 0053, ADR 0076) are recognized as known.
+	if err := specdomain.RegisterUpcasters(events.Upcasters()); err != nil {
+		_ = events.Close()
+
+		return nil, nil, fmt.Errorf("app: register upcasters: %w", err)
+	}
+
 	// Refuse a log written by a newer binary before anything else touches it.
 	if err := events.CheckVersions(); err != nil {
 		_ = events.Close()
@@ -243,9 +253,13 @@ func openProfileStores(paths layout.Profile, cfg config.Config, logger *slog.Log
 }
 
 // busy says whether the profile does work no request shows: a mission that is queued, launching or
-// running. Such a runtime is never closed as idle (Q6 = A).
+// running, or an active Orders improvement run. Such a runtime is never closed as idle (Q6 = A, ADR 0076).
 func (p *ProfileRuntime) busy() bool {
-	return p.missions != nil && (p.missions.ActiveCount() > 0 || p.missions.InFlightCount() > 0)
+	if p.missions != nil && (p.missions.ActiveCount() > 0 || p.missions.InFlightCount() > 0) {
+		return true
+	}
+
+	return p.ordersModule != nil && p.ordersModule.ImproveActiveCount() > 0
 }
 
 func (p *ProfileRuntime) step(name string) {

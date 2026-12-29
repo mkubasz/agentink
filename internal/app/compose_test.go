@@ -103,6 +103,7 @@ func TestComposedProfile_SharesNothingWithTheDefault(t *testing.T) {
 		"questions": rt.questions == d.questions, "specstore": rt.specstore == d.specstore, "workspace": rt.workspace == d.workspace,
 		"installer": rt.installer == d.installer, "resume": rt.resume == d.resume, "activity": rt.activity == d.activity,
 		"knowledge": rt.knowledgeStore == d.knowledgeStore, "orders": rt.ordersStore == d.ordersStore,
+		"improve": rt.improveHandler == d.improveHandler, "specflow": rt.specflowModule == d.specflowModule,
 		"worlds": rt.worldsModule == d.worldsModule, "projects": rt.projectsModule == d.projectsModule, "scanner": rt.scanner == d.scanner,
 	}
 
@@ -177,5 +178,49 @@ func TestComposedProfile_ArchivedOpensAsNotFound(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("archived profile = %d, want 404", rec.Code)
+	}
+}
+
+// A17: closing a non-default composed profile must not close the shared
+// HostRuntime.hostsModule used by the default profile and instance.
+func TestComposedProfile_CloseDoesNotCloseHostMachines(t *testing.T) {
+	t.Parallel()
+
+	const workProfile = "work"
+
+	a := composedHub(t)
+
+	// Open and then close the non-default "work" profile via CloseIdle.
+	rt, release, err := a.runtimes.Acquire(t.Context(), tenancy.Scope{User: tenancy.DefaultUser, Profile: workProfile})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rt.ordersModule == nil || rt.specflowModule == nil {
+		t.Fatal("composed profile missing orders or specflow module")
+	}
+
+	release()
+
+	if n, err := a.runtimes.CloseIdle(0); n != 1 || err != nil {
+		t.Fatalf("CloseIdle = %d, %v; want 1", n, err)
+	}
+
+	// Host-level hostsModule must still be open and functional on the default hub.
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://unix/v1/hosts", strings.NewReader(`{"name":"worker-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /v1/hosts after closing non-default profile = %d (%s), want 201", rec.Code, rec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(listRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix/v1/hosts", http.NoBody))
+
+	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), `"worker-1"`) {
+		t.Fatalf("GET /v1/hosts after closing non-default profile = %d (%s)", listRec.Code, listRec.Body.String())
 	}
 }

@@ -234,6 +234,11 @@ func WithAgent(raw json.RawMessage, getenv func(string) string) (json.RawMessage
 	return out, nil
 }
 
+// AgentFromEnv reads agent wake-up coordinates from the process environment.
+func AgentFromEnv(getenv func(string) string) map[string]any {
+	return agentFromEnv(getenv)
+}
+
 func agentFromEnv(getenv func(string) string) map[string]any {
 	if pane := getenv("HERDR_PANE_ID"); pane != "" {
 		return map[string]any{

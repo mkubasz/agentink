@@ -231,12 +231,12 @@ type Client struct {
 	cfg Config
 	log *slog.Logger
 
-	startOnce sync.Once
-	closeOnce sync.Once
-	cancel    context.CancelFunc
-	done      chan struct{}
+	done chan struct{}
 
 	mu      sync.Mutex
+	started bool
+	closed  bool
+	cancel  context.CancelFunc
 	state   State
 	err     error // why the client ended
 	errs    []error
@@ -263,30 +263,51 @@ func New(cfg Config) (*Client, error) {
 // Start loads the cursor and runs the connection loop until ctx ends, [Client.Close] is called
 // or the hub revokes the device. It returns at once.
 func (c *Client) Start(ctx context.Context) error {
-	err := ErrStarted
+	c.mu.Lock()
+	if c.started {
+		c.mu.Unlock()
 
-	c.startOnce.Do(func() {
-		err = nil
+		return ErrStarted
+	}
 
-		cur, lerr := c.cfg.Store.Load()
-		if lerr != nil {
-			c.log.Warn("cursor not loaded; starting without one", slog.Any("error", lerr))
-			c.recordErr(lerr)
-		}
+	if c.closed {
+		c.mu.Unlock()
 
-		if !ulidRe.MatchString(cur) {
-			cur = ""
-		}
+		return nil
+	}
 
-		c.cursor = cur
+	c.started = true
+	c.mu.Unlock()
 
-		lctx, cancel := context.WithCancel(ctx)
-		c.cancel = cancel
+	cur, lerr := c.cfg.Store.Load()
+	if lerr != nil {
+		c.log.Warn("cursor not loaded; starting without one", slog.Any("error", lerr))
+		c.recordErr(lerr)
+	}
 
-		go c.loop(lctx)
-	})
+	if !ulidRe.MatchString(cur) {
+		cur = ""
+	}
 
-	return err
+	lctx, cancel := context.WithCancel(ctx)
+
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		cancel()
+		c.stop(StateClosed, nil)
+		close(c.done)
+
+		return nil
+	}
+
+	c.cursor = cur
+	c.cancel = cancel
+	c.mu.Unlock()
+
+	go c.loop(lctx)
+
+	return nil
 }
 
 // State is the current connection state.
@@ -319,14 +340,24 @@ func (c *Client) Err() error {
 // Close stops the client, waits for its goroutines and returns the errors it met on the way
 // (a cursor that could not be saved). It is idempotent.
 func (c *Client) Close() error {
-	c.closeOnce.Do(func() {
-		if c.cancel != nil {
-			c.cancel()
-			<-c.done
-		} else {
-			c.setState(StateClosed)
+	c.mu.Lock()
+	if !c.closed {
+		c.closed = true
+		started := c.started
+		cancel := c.cancel
+		c.mu.Unlock()
+
+		if !started {
+			c.stop(StateClosed, nil)
+			close(c.done)
+		} else if cancel != nil {
+			cancel()
 		}
-	})
+	} else {
+		c.mu.Unlock()
+	}
+
+	<-c.done
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

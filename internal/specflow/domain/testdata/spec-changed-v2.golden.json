@@ -1,0 +1,19 @@
+{
+  "spec_id": "INK-70",
+  "title": "Align main to develop",
+  "path": "docs/specs/INK-70.md",
+  "vault": "Manager/INK-70",
+  "step": "done",
+  "status": "done",
+  "column": "Done",
+  "workflow_id": "spec-flow",
+  "terminal": true,
+  "checked": true,
+  "was_done": true,
+  "branch": "feat/ink-70",
+  "updated": "2026-12-29",
+  "spec_hash": "def456",
+  "note": "accepted edit",
+  "action": "edit",
+  "origin": "flow"
+}

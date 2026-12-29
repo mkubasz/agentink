@@ -56,6 +56,14 @@ func NewPanelProxy(hubURL, mcpOrigin string) (*PanelProxy, error) {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.Host = target.Host
+
+			// Keep same-origin browser mutations passing uiserver's HostGuard without
+			// widening cross-origin requests from third-party hosts.
+			if origin := strings.TrimSpace(pr.In.Header.Get("Origin")); origin != "" {
+				if u, err := url.Parse(origin); err == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Host, pr.In.Host) {
+					pr.Out.Header.Set("Origin", target.Scheme+"://"+target.Host)
+				}
+			}
 		},
 		FlushInterval: -1, // server-sent events must not be buffered
 		ModifyResponse: func(resp *http.Response) error {

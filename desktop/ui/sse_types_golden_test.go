@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-var quoted = regexp.MustCompile(`'([A-Za-z]+)'`)
+var quoted = regexp.MustCompile(`'([A-Za-z_]+)'`)
 
 // listed returns the quoted names of the JS array that follows marker.
 func listed(t *testing.T, path, marker string) string {

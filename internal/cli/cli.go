@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/mkubasz/agentink/internal/cli/check"
 	"github.com/mkubasz/agentink/internal/cli/clikit"
 	"github.com/mkubasz/agentink/internal/cli/hook"
 	"github.com/mkubasz/agentink/internal/cli/host"
@@ -50,7 +51,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 
 	env := &clikit.Env{
 		Stdin: stdin, Stdout: stdout, Stderr: stderr, Getenv: getenv, Cwd: cwd, Cfg: cfg,
-		JSON: g.asJSON, Client: client.New(cfg.SocketPath), Timeout: g.timeout, Version: version,
+		JSON: g.asJSON, Client: client.New(cfg.SocketPath), Timeout: g.timeout, TimeoutGiven: g.timeoutGiven, Version: version,
 	}
 
 	return dispatch(env, rest[0], rest[1:])
@@ -74,6 +75,7 @@ func dispatch(c *clikit.Env, cmd string, args []string) int {
 		"inbox":    questions.Inbox,
 		"withdraw": questions.Withdraw,
 		"spec":     spec.Spec,
+		"check":    check.Check,
 		"plan":     spec.Plan,
 		"mission":  mission.Mission,
 		"module":   spec.Module,

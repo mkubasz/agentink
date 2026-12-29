@@ -62,7 +62,7 @@ func run(preview, fluid bool, mcp mcpdev.Info) error {
 			return err
 		}
 	}
-	h, err := supervisor.Start(plat, filepath.Join(filepath.Dir(exe), "agentinkd"+plat.ExeSuffix()), home)
+	h, err := supervisor.Start(plat, filepath.Join(filepath.Dir(exe), "agentinkd"+plat.ExeSuffix()), home, preview)
 	panel := ""
 	var proxy *mcpdev.PanelProxy
 	var web *uiserver.Server

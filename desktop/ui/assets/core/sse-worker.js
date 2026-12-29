@@ -16,6 +16,7 @@ const EVENT_TYPES = [
   'PagePublished',
   'SpecChanged',
   'SpecsRescanned',
+  'spec_checks_changed',
   'ProjectRegistered',
   'ProjectModulesSet',
   'MissionQueued',
@@ -44,6 +45,7 @@ const EVENT_TYPES = [
   'WorldSelected',
   'KnowledgeUpdated',
   'OrdersUpdated',
+  'improve_changed',
 ];
 
 /** @type {Set<MessagePort>} */

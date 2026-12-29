@@ -1,0 +1,15 @@
+{
+  "spec_id": "INK-70",
+  "round": 1,
+  "scope": "full",
+  "model": "claude-opus",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "blocks",
+      "title": "Missing upcaster",
+      "where": "internal/app/profile.go:221",
+      "outcome": "fixed"
+    }
+  ]
+}

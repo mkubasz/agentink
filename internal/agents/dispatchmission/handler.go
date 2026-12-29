@@ -598,21 +598,42 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 		return api.SendMissionInputResponse{}, agentruntime.ErrRuntimeUnavailable
 	}
 
+	targetCallID := ""
+	if m.ActivityState == activity.ActivityAwaitingPermission {
+		targetCallID = m.ActivityToolCallID
+	}
+
 	if err := deliverMissionInput(ctx, rt, mission.HandleFromView(m), val, isKey); err != nil {
 		return api.SendMissionInputResponse{}, err
 	}
 
-	// If the input answers what the mission waits on, flip its projected
-	// activity state back to working at once so Inbox & Missions clear the
-	// waiting row without waiting for the next agent hook round-trip.
-	if activity.InputAnswersWait(mission.ActivityStateOf(m), m.WaitKeys, val, isKey) {
+	// Serialize against recordactivity.publishState on the shared per-mission
+	// lock and re-read current state inside the lock so a concurrent PostToolUse
+	// cannot be overwritten or resurrected by a stale pre-send snapshot.
+	unlock := h.missions.LockState(m.MissionID)
+	defer unlock()
+
+	curView, ok := h.missions.Get(m.MissionID)
+	if !ok || curView.Status != mission.MissionStatusRunning {
+		return api.SendMissionInputResponse{
+			MissionID: m.MissionID,
+			Sent:      true,
+		}, nil
+	}
+
+	if next, changed := activity.DecideInputWaitTransitionForCall(mission.ActivityStateOf(curView), curView.WaitKeys, val, isKey, targetCallID, h.now().UTC()); changed {
 		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 		defer cancel()
 
-		_ = h.publish(pubCtx, mission.StreamProject(m.Project), m.MissionID, activity.EventMissionStateChanged, activity.MissionStateChangedData{
-			MissionID: m.MissionID,
-			State:     activity.ActivityWorking,
-			Since:     h.now().UTC(),
+		_ = h.publish(pubCtx, mission.StreamProject(curView.Project), curView.MissionID, activity.EventMissionStateChanged, activity.MissionStateChangedData{
+			MissionID:          curView.MissionID,
+			State:              next.State,
+			Tool:               next.Tool,
+			Detail:             next.Detail,
+			SubagentID:         next.SubagentID,
+			ToolCallID:         next.ToolCallID,
+			PendingPermissions: next.PendingPermissions,
+			Since:              next.Since,
 		})
 	}
 

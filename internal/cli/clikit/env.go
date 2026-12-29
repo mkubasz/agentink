@@ -33,6 +33,8 @@ const DefaultTimeout = 30 * time.Second
 const (
 	SubList         = "list"
 	SubShow         = "show"
+	SubRun          = "run"
+	SubPlan         = "plan"
 	SubAdd          = "add"
 	SubLaunch       = "launch"
 	KeyProject      = "project"
@@ -46,6 +48,9 @@ const (
 
 // ErrPending carries the pending status up to Exit.
 var ErrPending = errors.New("no answer yet")
+
+// ErrNotConfirmed ends a check run whose rows are printed and not all confirmed.
+var ErrNotConfirmed = errors.New("not every row is confirmed")
 
 // UsageText is the help text agentink-cli prints for a wrong invocation and `help`.
 const UsageText = `agentink-cli — talk to the AgentInk hub (agentinkd)
@@ -65,6 +70,16 @@ Commands:
   spec level <ID> <light|medium|high> --note "<who>: <why>" [--origin flow]
   spec log <ID> "<msg>"                   append a single-line log entry
   spec sync [--agent A…] [--all] [--project P|--dir D] [--from SRC] [--dry-run]  update agent skills (spec-flow, spec*, ink skill)
+  check plan <ID> [--accept] [--project P]   what the spec's plan lacks, read here without the hub;
+                                          --accept has the hub keep it as the plan to be built
+  check run <ID> <row>… | --all [--project P]   run the spec's gate rows in this checkout and keep the results in the hub;
+                                          a command may take 30m, or --timeout D
+  check status <ID> [--project P]         the gate rows and whether their results hold for the code here
+  check ready <ID> --for <step> [--status S] [--project P]   may the spec move there? says what is missing
+  check waive <ID> <row> --why "…" [--project P]   ask the owner to let the spec go on without the row:
+                                          4 while the owner has not answered, 0 waived, 1 not
+  check seen <ID> <row> --saw "…" --evidence <file>… [--failed] [--project P]   keep what a browser or a hand showed
+  check review <ID> --round <n> --findings <file> [--project P]   hand over what a review round found
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
   module ls [--project P]                 the owner's module map + uncommitted files of critical modules here
@@ -124,16 +139,17 @@ Exit codes: 0 ok · 1 error · 2 usage · 3 agentinkd is not running · 4 no ans
 // Env is one agentink-cli run: its streams, where this machine's data and socket
 // are, and the client of agentinkd. Every command package gets the same Env.
 type Env struct {
-	Stdin   io.Reader
-	Stdout  io.Writer
-	Stderr  io.Writer
-	Getenv  func(string) string
-	Cfg     config.Config // where this machine's data and socket are
-	Cwd     string
-	JSON    bool
-	Client  *client.Client
-	Timeout time.Duration
-	Version string // stamped into the binary by the justfile's ldflags
+	Stdin        io.Reader
+	Stdout       io.Writer
+	Stderr       io.Writer
+	Getenv       func(string) string
+	Cfg          config.Config // where this machine's data and socket are
+	Cwd          string
+	JSON         bool
+	Client       *client.Client
+	Timeout      time.Duration
+	TimeoutGiven bool   // true when the caller explicitly passed --timeout
+	Version      string // stamped into the binary by the justfile's ldflags
 }
 
 // UsageError is a wrong invocation: exit 2.
@@ -160,6 +176,7 @@ func (c *Env) Exit(err error) int {
 	var (
 		ue UsageError
 		me MachineError
+		ae *client.APIError
 	)
 
 	switch {
@@ -173,6 +190,8 @@ func (c *Env) Exit(err error) int {
 		fmt.Fprintf(c.Stderr, "agentink-cli: %s\n\n%s", ue.Msg, UsageText)
 
 		return ExitUsage
+	case errors.As(err, &ae) && ae.Refusal != nil:
+		return c.Refused(*ae.Refusal)
 	case errors.Is(err, client.ErrRequestTimeout):
 		fmt.Fprintf(c.Stderr, "agentink-cli: agentinkd did not answer one request within %s (the limit of one request)\n", client.RequestTimeout)
 
@@ -195,6 +214,8 @@ func (c *Env) Exit(err error) int {
 		return ExitUnreachable
 	case errors.Is(err, ErrPending):
 		return ExitPending
+	case errors.Is(err, ErrNotConfirmed):
+		return ExitError
 	default:
 		fmt.Fprintln(c.Stderr, "agentink-cli:", plaintext.Clean(err.Error()))
 

@@ -25,6 +25,8 @@ var valueTakingFlags = map[string]bool{
 	keyProject:        true,
 	"spec-id":         true,
 	"round-id":        true,
+	"round":           true,
+	"findings":        true,
 	"plan-id":         true,
 	keyArea:           true,
 	"tag":             true,
@@ -54,6 +56,10 @@ var valueTakingFlags = map[string]bool{
 	"hub":             true,
 	"code":            true,
 	"backup-dir":      true,
+	"for":             true,
+	"why":             true,
+	"saw":             true,
+	"evidence":        true,
 }
 
 // extractGlobalFlags pulls --json and --socket from anywhere before `--`,
@@ -95,15 +101,20 @@ func extractGlobalFlags(args []string) (globalFlags, []string, error) {
 
 // globalFlags are the flags every command takes.
 type globalFlags struct {
-	socket  string
-	asJSON  bool
-	timeout time.Duration
+	socket       string
+	asJSON       bool
+	timeout      time.Duration
+	timeoutGiven bool
 }
 
 func parseGlobalFlag(args []string, i int, g *globalFlags) (int, bool, error) {
 	a := args[i]
 
 	if consumed, ok, err := parseTimeoutFlag(args, i, &g.timeout); ok || err != nil {
+		if ok {
+			g.timeoutGiven = true
+		}
+
 		return consumed, ok, err
 	}
 

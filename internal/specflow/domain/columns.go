@@ -7,10 +7,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 )
 
 // EventSpecChanged is emitted when a spec card is moved or appended with a log line.
 const EventSpecChanged = "SpecChanged"
+
+// SpecChangedSchemaVersion is the current schema_version for SpecChanged envelopes (ADR 0053, ADR 0076).
+const SpecChangedSchemaVersion = 2
+
+// RegisterUpcasters registers the specflow event upcasters on u (ADR 0053, ADR 0076).
+// SpecChanged v1 payloads are already valid v2 payloads (checked and was_done default to false).
+func RegisterUpcasters(u *eventlog.Upcasters) error {
+	return u.Register(EventSpecChanged, 1, func(e eventlog.Envelope) (eventlog.Envelope, error) {
+		return e, nil
+	})
+}
 
 // Canonical column and status names.
 const (
@@ -41,13 +55,15 @@ var (
 	ErrDisallowedTransition       = errors.New("specflow: transition not allowed by project workflow")
 	ErrGuardOpenCriticalQuestions = errors.New("specflow: blocked by open critical question(s)")
 	ErrGuardNoteRequired          = errors.New("specflow: transition requires a note")
-	ErrInvalidWorkflow            = errors.New("specflow: invalid project workflow configuration")
+	ErrInvalidWorkflow            = workflowkit.ErrInvalidWorkflow
 	ErrNotFound                   = errors.New("specflow: spec not found")
 	ErrConflict                   = errors.New("specflow: spec changed on disk (stale spec_hash)")
 	ErrPathEscape                 = errors.New("specflow: spec path escapes project root")
 	ErrMultilineLog               = errors.New("specflow: log message must be a single line")
 	ErrEmptyLogMessage            = errors.New("specflow: log message must not be empty")
 	ErrBadOrigin                  = errors.New("specflow: origin must be empty or flow")
+	ErrNotACheckout               = errors.New("specflow: the folder is not a checkout of the project")
+	ErrNoRow                      = errors.New("specflow: the spec has no such row")
 	ErrBadLevel                   = errors.New("specflow: level must be light, medium or high")
 )
 
@@ -63,11 +79,13 @@ type SpecChangedData struct {
 	Column     string `json:"column"`
 	WorkflowID string `json:"workflow_id,omitempty"`
 	Terminal   bool   `json:"terminal,omitempty"`
+	Checked    bool   `json:"checked,omitempty"`  // the rows were judged for the last stage
+	WasDone    bool   `json:"was_done,omitempty"` // the spec was over before the move
 	Branch     string `json:"branch,omitempty"`
 	Updated    string `json:"updated"`
 	SpecHash   string `json:"spec_hash"`
 	Note       string `json:"note,omitempty"`
-	Action     string `json:"action"` // "move", "log", "created" or "level"
+	Action     string `json:"action"` // "move", "log", "created", "level" or "edit"
 	// Origin is "flow" when flow.sh made the change through agentink-cli: flow.sh
 	// writes the vault itself, so the copier skips it (INK-8 AQ2 A).
 	Origin string `json:"origin,omitempty"`
@@ -88,29 +106,7 @@ func ValidateOrigin(o string) error {
 // ColumnOf maps (step, status) to one of the seven Kanban columns, matching
 // .agents/skills/spec-flow/scripts/flow.sh.
 func ColumnOf(step, status string) string {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case StatusDone:
-		return ColDone
-	case StatusTodo:
-		return ColBacklog
-	}
-
-	switch strings.ToLower(strings.TrimSpace(step)) {
-	case stageAnalyst:
-		return ColAnalyst
-	case "researcher", "research", "investigation":
-		return ColResearcher
-	case "architect", "spec", "design", "critique", "plan":
-		return ColArchitect
-	case "developer", "job", "build", "review":
-		return ColDeveloper
-	case "qa", "tests", "deploy", "gate":
-		return ColQA
-	case StatusDone:
-		return ColDone
-	default:
-		return ColBacklog
-	}
+	return ResolveColumn(DefaultSpecFlowWorkflow(), step, status)
 }
 
 // TransitionFor resolves a requested column/step/status move into canonical

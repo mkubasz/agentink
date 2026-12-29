@@ -24,7 +24,9 @@ the plan and the commit by path are; on the host `bump done` is refused. Say so,
    `⏭ not run — <the owner's words>, <date>`, and `## Open` and the plan item name
    the row that runs it next. A ❌ row passes too when its Result ends `accepted risk:
    <the owner's words>, <date>` from a clarify, and `## Open` names the spec that takes
-   it. Say which row is none of these.
+   it. Say which row is none of these. Where the project guards its moves
+   (`references/shell.md`, *Guarded moves*), `agentink-cli check status $ID` is the judge: every
+   row *confirmed* or *waived*; a ⏭ and an accepted ❌ are each a waiver the owner gave.
 2. **Keep the working spec in history.** If the spec has changes since its last
    commit, commit it as it is. Take that sha:
    `NOTES=$(git -C "$REPO" log -1 --format=%h -- "$SPEC")`.
@@ -68,9 +70,18 @@ the plan and the commit by path are; on the host `bump done` is refused. Say so,
    under `## Open` with the plan item that holds it, or is named there as dropped.
    An `## Open` item handed to another open spec is also appended, dated, to that
    spec's `## Log` as `from <ID>: <item>`.
-7. **Delete the summary:** `obs delete path="$TDIR/summary.md"` — the decisions are
-   in the ADR and the record, the diagram in the ADR; nothing else in it lasts.
-8. `move_card Done x`, then `bump done done "closed"`.
+7. **Bump, and only then delete the summary** — the decisions are in the ADR and the
+   record, the diagram in the ADR; nothing else in it lasts — and move the card:
+
+   ```bash
+   bump done done "closed" && obs delete path="$TDIR/summary.md" && move_card Done x
+   ```
+
+8. **A bump that stopped** wrote nothing. In a project that guards its moves it asks
+   again for the rows qa's bump accepted, on the code as it is now; edits under the
+   folders its settings leave out (`docs/`) move none of them, `main` taken in since
+   does. Run what it names, `agentink-cli check run $ID <row>…`, which knows the rows from the
+   acceptance though the table is cut, and then step 7 again.
 9. **Commit** the close by path — the spec, the deleted extra file, the ADR, the
    plan — with the hooks on. A path the close names that also holds other work, the
    session's own or another's (`git diff <path>` shows hunks the close did not write),

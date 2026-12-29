@@ -101,7 +101,7 @@ func askOneAnsweredOnePending(t *testing.T, h http.Handler, missionID string) {
 
 	ansBody, _ := json.Marshal(api.ConfirmAnswerRequest{
 		QuestionRev: 1,
-		Fields:      map[string]api.AnswerField{"choice": {Kind: "choice", Value: "A", Confidence: 1, Confirmed: true}},
+		Fields:      map[string]api.AnswerField{choiceField: {Kind: choiceField, Value: "A", Confidence: 1, Confirmed: true}},
 		Words:       "A — yes, separate knowledge module",
 		Actor:       "owner",
 	})

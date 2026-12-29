@@ -119,4 +119,25 @@ class HubClientTest {
         assertFalse(downClient.isLive())
         downClient.close()
     }
+
+    @Test
+    fun isLiveSendsBearerHeaderWhenConfigured() = runTest {
+        var seenAuthHeader: String? = null
+        val engine = MockEngine { request ->
+            seenAuthHeader = request.headers[HttpHeaders.Authorization]
+            if (seenAuthHeader == "Bearer secret-token") {
+                respond("ok", HttpStatusCode.OK)
+            } else {
+                respond("unauthorized", HttpStatusCode.Unauthorized)
+            }
+        }
+        val client = HubClient(
+            config = HubConfig("http://127.0.0.1:8090", bearerToken = "secret-token"),
+            httpClient = HttpClient(engine),
+        )
+
+        assertTrue(client.isLive())
+        client.close()
+        assertEquals("Bearer secret-token", seenAuthHeader)
+    }
 }

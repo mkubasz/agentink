@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -66,6 +67,24 @@ func (p *Provider) buildArgs(req provider.ChatRequest, prompt string) []string {
 	default:
 		return append(append([]string(nil), p.cfg.ExtraArgs...), prompt)
 	}
+}
+
+// takesStdin reports whether the prompt goes in on stdin.
+func (p *Provider) takesStdin() bool {
+	d := p.resolveDialect()
+
+	return p.onStdin && (d == provider.DialectClaude || d == provider.DialectPi)
+}
+
+// buildStdinArgs are the arguments of a call whose prompt goes in on stdin.
+func (p *Provider) buildStdinArgs(req provider.ChatRequest) []string {
+	model, effort := firstNonEmpty(req.Model, p.cfg.Model), firstNonEmpty(req.Effort, p.cfg.Effort)
+
+	if p.resolveDialect() == provider.DialectPi {
+		return p.buildPiBaseArgs(false, model, effort)
+	}
+
+	return p.buildClaudeBaseArgs(false, model, effort)
 }
 
 func (p *Provider) buildClaudeArgs(model, effort, prompt string) []string {
@@ -326,7 +345,7 @@ func BuildCLIPromptEnvelope(req provider.ChatRequest) string {
 	writeCLIToolProtocol(&b, req.Tools)
 	writeCLIConversation(&b, req.Messages)
 
-	b.WriteString("Respond as the Estate Steward now.")
+	b.WriteString(cmp.Or(req.Closing, "Respond as the Estate Steward now."))
 
 	return b.String()
 }

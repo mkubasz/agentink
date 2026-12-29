@@ -195,3 +195,57 @@ func announcesAfterReopen(t *testing.T, a *App, dir string) {
 		t.Fatal("the reopened profile did not announce its question: the feed did not catch up")
 	}
 }
+
+// A8: releasing a channel's background profile hold during closeIdleSessions must not refresh
+// lastUsed, so a single sweep pass closes both the idle channel and the idle profile runtime.
+func TestSessionIdle_ClosingIdleSessionReapsProfileInSameSweepPass(t *testing.T) {
+	t.Parallel()
+
+	const idle = 150 * time.Millisecond
+
+	a, _, tokens := idleHub(t)
+	srv := httptest.NewServer(a.RemoteHandler())
+	t.Cleanup(srv.Close)
+
+	// Drain any startup session runtime for the default profile so closedSessions == 1
+	// below unambiguously proves alpha's session closed.
+	_, _ = a.closeIdleSessions(0)
+
+	alpha := openChannel(t, srv, tokens["alpha"], "alpha")
+	if !feedOpen(a, "alpha") {
+		t.Fatal("alpha profile is not open")
+	}
+
+	if err := alpha.Close(websocket.StatusNormalClosure, "bye"); err != nil {
+		t.Logf("close: %v", err)
+	}
+
+	// Wait until the session hub observes the closed socket and closes alpha's idle session runtime.
+	deadline := time.Now().Add(10 * time.Second)
+	closedSessions := 0
+
+	for closedSessions == 0 && time.Now().Before(deadline) {
+		time.Sleep(30 * time.Millisecond)
+
+		var err error
+
+		closedSessions, err = a.closeIdleSessions(idle)
+		if err != nil {
+			t.Fatalf("closeIdleSessions: %v", err)
+		}
+	}
+
+	if closedSessions != 1 {
+		t.Fatalf("closedSessions = %d, want 1", closedSessions)
+	}
+
+	// Immediately in the same sweep pass, CloseIdle(idle) must reap the profile runtime too.
+	closedProfiles, err := a.runtimes.CloseIdle(idle)
+	if err != nil {
+		t.Fatalf("CloseIdle: %v", err)
+	}
+
+	if closedProfiles != 1 || feedOpen(a, "alpha") {
+		t.Fatalf("CloseIdle(%v) closed %d profile(s), feedOpen=%v; want 1 closed in same pass", idle, closedProfiles, feedOpen(a, "alpha"))
+	}
+}

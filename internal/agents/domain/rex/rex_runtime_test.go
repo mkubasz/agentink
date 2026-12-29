@@ -470,6 +470,40 @@ func TestRexRuntime_SendKeyValidatesAllowlistAndSendsRawKeyOnly(t *testing.T) {
 	}
 }
 
+func TestRexRuntime_SendKey(t *testing.T) {
+	t.Parallel()
+
+	stub := &stubRexState{t: t}
+	rt := rex.NewRexRuntime(rex.RuntimeOptions{Runner: stub.run})
+	handle := runtime.LaunchHandle{
+		RuntimeKind: rex.RuntimeKindRex,
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
+	}
+
+	// Reject every terminal interrupt/EOF/suspend/quit chord including multi-modifier
+	// and duplicate-modifier permutations.
+	for _, sig := range []string{
+		"ctrl+c", "ctrl+d", "ctrl+z", `ctrl+\`,
+		"ctrl+shift+c", "ctrl+ctrl+c", "shift+ctrl+z",
+		"ctrl+shift+d", `ctrl+shift+\`, "ctrl+alt+c",
+		"ctrl+ctrl+k",
+	} {
+		if err := rt.SendKey(context.Background(), handle, sig); !errors.Is(err, runtime.ErrForbiddenFlag) {
+			t.Fatalf("signal/forbidden chord %q err = %v, want ErrForbiddenFlag", sig, err)
+		}
+	}
+
+	for i, chord := range []string{"ctrl+k", "alt+j", "shift+tab"} {
+		if err := rt.SendKey(context.Background(), handle, chord); err != nil {
+			t.Fatalf("SendKey %s: %v", chord, err)
+		}
+
+		if !slices.Contains(stub.calls[i].args, "send-key") || !slices.Contains(stub.calls[i].args, chord) {
+			t.Fatalf("call %d args = %v, want send-key %s", i, stub.calls[i].args, chord)
+		}
+	}
+}
+
 func TestRexRuntime_InspectDetectsForegroundShellAndProcessTree(t *testing.T) {
 	t.Parallel()
 

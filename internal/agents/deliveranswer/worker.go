@@ -107,14 +107,15 @@ type Options struct {
 }
 
 type job struct {
-	questionID  string
-	questionIDs []string
-	batchID     string
-	roundID     string
-	project     string
-	causationID string
-	intentID    string // the outbox intent this wake carries out; empty without an outbox
-	ref         runtime.AgentRef
+	questionID    string
+	questionIDs   []string
+	batchID       string
+	roundID       string
+	project       string
+	causationID   string
+	intentID      string // the outbox intent this wake carries out; empty without an outbox
+	inFlightToken uint64
+	ref           runtime.AgentRef
 }
 
 // intentPayload is what an intent keeps of a wake: the question ids and the
@@ -154,7 +155,8 @@ type Worker struct {
 
 	mu          sync.Mutex
 	closed      bool
-	inFlight    map[string]struct{}
+	inFlight    map[string]uint64
+	inFlightSeq uint64
 	targetLocks [targetLockStripes]sync.Mutex
 
 	jobs   chan job
@@ -249,7 +251,7 @@ func New(opts Options) *Worker {
 		lost:       map[string]lostAnswer{},
 		logger:     logger,
 		now:        now,
-		inFlight:   map[string]struct{}{},
+		inFlight:   map[string]uint64{},
 		jobs:       make(chan job, qsize),
 		cancel:     cancel,
 	}
@@ -403,6 +405,9 @@ func (w *Worker) enqueueJob(ctx context.Context, j job) {
 		return
 	}
 
+	w.inFlightSeq++
+	j.inFlightToken = w.inFlightSeq
+
 	select {
 	case w.jobs <- j:
 		w.markInFlightLocked(j)
@@ -446,7 +451,9 @@ func (w *Worker) RetryQuestion(ctx context.Context, project, qid string) error {
 		return ErrRetryAlreadyInFlight
 	}
 
-	w.inFlight[qid] = struct{}{}
+	w.inFlightSeq++
+	j.inFlightToken = w.inFlightSeq
+	w.inFlight[qid] = j.inFlightToken
 	w.mu.Unlock()
 
 	// Each manual retry is its own request: its key is new, not an event's.
@@ -469,7 +476,9 @@ func (w *Worker) RetryQuestion(ctx context.Context, project, qid string) error {
 		}
 	}
 
-	delete(w.inFlight, qid)
+	if w.inFlight[qid] == j.inFlightToken {
+		delete(w.inFlight, qid)
+	}
 	w.mu.Unlock()
 	w.complete(ctx, j, outbox.Failed, err.Error())
 
@@ -479,14 +488,14 @@ func (w *Worker) RetryQuestion(ctx context.Context, project, qid string) error {
 func (w *Worker) markInFlightLocked(j job) {
 	if len(j.questionIDs) > 0 {
 		for _, id := range j.questionIDs {
-			w.inFlight[id] = struct{}{}
+			w.inFlight[id] = j.inFlightToken
 		}
 
 		return
 	}
 
 	if j.questionID != "" {
-		w.inFlight[j.questionID] = struct{}{}
+		w.inFlight[j.questionID] = j.inFlightToken
 	}
 }
 
@@ -496,13 +505,17 @@ func (w *Worker) clearInFlight(j job) {
 
 	if len(j.questionIDs) > 0 {
 		for _, id := range j.questionIDs {
-			delete(w.inFlight, id)
+			if w.inFlight[id] == j.inFlightToken {
+				delete(w.inFlight, id)
+			}
 		}
 
 		return
 	}
 
-	delete(w.inFlight, j.questionID)
+	if w.inFlight[j.questionID] == j.inFlightToken {
+		delete(w.inFlight, j.questionID)
+	}
 }
 
 // Close closes the queue, waits for queued deliveries to finish (bounded by
@@ -960,7 +973,9 @@ func (w *Worker) settleLost(ctx context.Context) int {
 			break
 		}
 
-		if ref, ok := w.refs.Get(qid); !ok || !w.takes(ref) {
+		// Only Rex wakes record outbox intents; host wakes do not use the outbox,
+		// so a confirmed host answer with no intent is not a lost Rex wake.
+		if ref, ok := w.refs.Get(qid); !ok || ref.Orchestrator != orchestratorRex || !w.takes(ref) {
 			continue
 		}
 

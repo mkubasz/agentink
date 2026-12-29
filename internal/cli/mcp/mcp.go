@@ -484,7 +484,7 @@ func (c *cli) mcpSpec(ctx context.Context, raw json.RawMessage) (any, error) {
 
 		return detail, nil
 	case "move":
-		return c.Client.MoveSpec(ctx, args.Project, args.SpecID, api.MoveSpecRequest{
+		return c.MoveSpec(ctx, args.Project, args.SpecID, api.MoveSpecRequest{
 			Column: args.Column,
 			Status: args.Status,
 			Note:   args.Note,

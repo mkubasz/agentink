@@ -1,6 +1,6 @@
 # Self-check of flow.sh's guarded vault writers, the level and the snapshot, over a
-# directory standing in for the vault: `bash flow.test.sh` and `zsh flow.test.sh`. Needs no Obsidian. About
-# fifteen seconds, most of it the two reads that never recover.
+# directory standing in for the vault: `bash flow.test.sh` and `zsh flow.test.sh`, or both at once with
+# `just flow-test`. Needs no Obsidian.
 
 here=$(cd "$(dirname "$0")" && pwd); tmp=$(mktemp -d); FAKE="$tmp/vault"
 mkdir -p "$tmp/specs" "$FAKE/Boards"
@@ -10,10 +10,13 @@ mkdir -p "$tmp/specs" "$FAKE/Boards"
 # On a host (INK-19): `host where` prints $tmp/where.out and exits with $tmp/where.rc (1, not
 # a host, by default); `host notes` and `spec new --title` run $tmp/notes.sh and $tmp/new.sh,
 # which answer as the contract's §5, §6 and §9 say, and are exit 3 (no daemon) without them.
+# `check ready` (INK-2) exits with $tmp/ready.rc and says $tmp/ready.err; the folder it was
+# called in goes to $tmp/ready.cwd.
 cat > "$tmp/agentink-cli" <<'INK'
 #!/bin/sh
 d=$(dirname "$0"); m=$(cat "$d/agentink-cli.mode" 2>/dev/null || echo none); echo "$*" >> "$d/agentink-cli.args"
 case "$*" in *"host where"*) [ ! -f "$d/where.out" ] || cat "$d/where.out"; exit "$(cat "$d/where.rc" 2>/dev/null || echo 1)";; esac
+case "$*" in *"check ready"*) pwd -P > "$d/ready.cwd"; [ ! -f "$d/ready.err" ] || cat "$d/ready.err" >&2; exit "$(cat "$d/ready.rc" 2>/dev/null || echo 0)";; esac
 case "$*" in *"host notes"*) [ ! -f "$d/notes.sh" ] || . "$d/notes.sh"; exit 3;; esac
 case "$*" in *"spec new --title"*) [ ! -f "$d/new.sh" ] || . "$d/new.sh"; exit 3;; esac
 case "$*" in *"project list"*) [ "$m" = none ] || printf 'zz               rex        %s\n' "$(cat "$d/agentink-cli.repo")"; exit 0;; esac
@@ -27,7 +30,7 @@ case $m in
   *) [ "$m" = 1 ] && echo "agentink-cli: 409 conflict" >&2; exit "$m";;
 esac
 INK
-chmod +x "$tmp/agentink-cli"; AGENTINK_BIN="$tmp/agentink-cli"; FLOW_INK_ALARM=2
+chmod +x "$tmp/agentink-cli"; AGENTINK_BIN="$tmp/agentink-cli"; FLOW_INK_ALARM=2; export FLOW_VAULT_PAUSE=0.01   # the pause between two reads, 1.5 s
 FLOW="${FLOW_UNDER_TEST:-$here/flow.sh}"        # a mutated copy, to see a check go red
 SPEC_FLOW_ROOT="$tmp/specs"; SPEC_VAULT_DIR="$tmp/no-vault-on-disk"; . "$FLOW"
 
@@ -43,6 +46,7 @@ vault_fake() {
   [ "$(( $(printf '%s' "$content" | LC_ALL=C wc -c) ))" -gt "$(cat "$FAKE/.limit" 2>/dev/null || echo 9932)" ] && long=1
   [ "$long" = 1 ] && [ "$cmd" = create ] && [ "$(cat "$FAKE/.mangle" 2>/dev/null || echo 0)" = 0 ] && echo 1 > "$FAKE/.mangle"
   case $cmd in
+    delete) rm "$FAKE/$p" && echo "Deleted: $p" ;;
     read) n=$(cat "$FAKE/.empty" 2>/dev/null || echo 0)
       if [ "$n" -gt 0 ]; then echo $((n-1)) > "$FAKE/.empty"; return 0; fi
       if [ -f "$FAKE/$p" ]; then cat "$FAKE/$p"; else echo "Error: File \"$p\" not found."; fi ;;
@@ -203,7 +207,68 @@ echo ok > "$tmp/agentink-cli.mode"; : > "$tmp/agentink-cli.args"; register_spec
 check "register_spec asks the hub to read the spec file" '[ $? -eq 0 ] && grep -q "spec new $SPEC --project zz --origin flow" "$tmp/agentink-cli.args"'
 echo none > "$tmp/agentink-cli.mode"
 
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; had=$REPO; REPO="$tmp/repo"; mkdir -p "$REPO"
+# INK-2: in a project whose workflow guards its moves, a bump to Developer, QA or Done asks
+# `agentink-cli check ready` first, in the checkout that holds the spec, and a no stops it whole.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+shop="$tmp/shop"; mkdir -p "$shop/docs/specs" "$shop/.agentink"; git -C "$shop" init -q
+printf '{"transitions": [{"from": "*", "to": "qa", "guards": ["require_current_checks"]}]}\n' > "$shop/.agentink/workflow.json"
+G="$shop/docs/specs/ZZ-40-guarded.md"
+printf -- '---\nid: ZZ-40\ntitle: Guarded\nstep: developer\nstatus: doing\nbranch: main\nrepo: x\nupdated: 2000-01-01\ntags: []\n---\n<!-- spec-card -->\n\n## Plan\n\nthe table\n\n## Log\n' > "$G"
+in_shop() { SPEC_ROOT="$shop/docs/specs"; resolve_spec ZZ-40 2>/dev/null; }
+all_of() { cat "$G" "$FAKE/$IDX" "$FAKE/$TDIR/summary.md" "$FAKE/$BOARD"; }
+in_shop; move_card Developer; all_of > "$tmp/shop-before"
+kept() { all_of | cmp -s - "$tmp/shop-before"; }
+
+had=$REPO; REPO=$shop; echo "$shop" > "$tmp/agentink-cli.repo"; echo ok > "$tmp/agentink-cli.mode"   # a project the hub would write to
+for r in "1 refused: ZZ-40 -> QA needs 1 more result" "4 G5 waits for the owner" "3 agentink-cli: no answer from the hub" "142 "; do
+  echo "${r%% *}" > "$tmp/ready.rc"; printf '%s\n' "${r#* }" > "$tmp/ready.err"; : > "$tmp/agentink-cli.args"
+  bump qa doing "not yet" 2>"$tmp/err" && move_card QA
+  check "a guarded move stops at agentink-cli check ready's exit ${r%% *}, in its words, with nothing written" \
+    'kept && grep -qF -- "${r#* }" "$tmp/err" && grep -q "bump qa stopped" "$tmp/err" && ! grep -q "spec move" "$tmp/agentink-cli.args"'
+done
+echo 0 > "$tmp/ready.rc"; echo 4 > "$tmp/agentink-cli.mode"; bump qa doing "not yet" 2>/dev/null
+check "a hub that waits for the owner's answer at the move itself stops it too" '[ $? -ne 0 ] && kept'
+REPO=$had; echo none > "$tmp/agentink-cli.mode"
+echo 2 > "$tmp/ready.rc"; printf 'agentink-cli: unknown command "check"\n\nUsage: a page of it\n' > "$tmp/ready.err"
+bump qa doing "not yet" 2>"$tmp/err"
+check "an agentink-cli that knows no check stops a guarded move and names the build" '[ $? -ne 0 ] && kept && grep -q "Fix: just build" "$tmp/err" && ! grep -q "a page of it" "$tmp/err"'
+( ink_bin() { :; }; bump qa doing "not yet" 2>"$tmp/err" )
+check "so does no agentink-cli at all" '[ $? -ne 0 ] && kept && grep -q "Fix: just build" "$tmp/err"'
+
+echo 1 > "$tmp/ready.rc"; : > "$tmp/agentink-cli.args"; bump architect doing "back to the plan"
+check "a move that is never guarded asks nothing" '[ $? -eq 0 ] && ! grep -q "check ready" "$tmp/agentink-cli.args" && grep -qx "step: architect" "$G"'
+echo '{"guards": ["require_accepted_plan"]}' > "$tmp/plan-only"; cp "$shop/.agentink/workflow.json" "$tmp/checks-only"; cp "$tmp/plan-only" "$shop/.agentink/workflow.json"
+all_of > "$tmp/shop-before"; bump developer doing "no plan" 2>/dev/null
+check "the guard on the accepted plan stops the way into Developer" '[ $? -ne 0 ] && kept'
+mv "$shop/.agentink" "$shop/agentink-off"; mkdir "$tmp/.agentink"; cp "$tmp/plan-only" "$tmp/.agentink/workflow.json"; : > "$tmp/agentink-cli.args"; bump developer doing "nobody guards"
+check "a workflow above the checkout guards nothing in it" '[ $? -eq 0 ] && ! grep -q "check ready" "$tmp/agentink-cli.args"'
+rm -r "$tmp/.agentink"; mv "$shop/agentink-off" "$shop/.agentink"; cp "$tmp/checks-only" "$shop/.agentink/workflow.json"
+echo 0 > "$tmp/ready.rc"; rm "$tmp/ready.err"; : > "$tmp/agentink-cli.args"; bump qa blocked "a row waits" && move_card QA
+check "a yes lets the bump write: asked with the step, the status and 15 s, in the spec's checkout" \
+  '[ $? -eq 0 ] && grep -qx "step: qa" "$G" && grep -q "ZZ-40" "$FAKE/$BOARD" && grep -qx -- "--timeout 15s check ready ZZ-40 --for qa --status blocked" "$tmp/agentink-cli.args" && [ "$(git -C "$(cat "$tmp/ready.cwd")" rev-parse --show-toplevel)" = "$(cd "$shop" && pwd -P)" ]'
+empty_reads 99; : > "$tmp/agentink-cli.args"; bump developer doing "vault away" 2>/dev/null
+check "a vault that does not read stops the bump before the hub stores anything" '[ $? -ne 0 ] && empty_reads 0 && ! grep -q "check ready" "$tmp/agentink-cli.args"'
+
+git -C "$shop" add -A; git -C "$shop" -c user.name=t -c user.email=t@example.com -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm one
+git -C "$shop" worktree add -q "$tmp/shop-tree" -b tree; SPEC_ROOT="$tmp/shop-tree/docs/specs"; resolve_spec ZZ-40 2>/dev/null
+bump qa doing "from a worktree"
+check "from a worktree the question is asked there" '[ $? -eq 0 ] && [ "$(git -C "$(cat "$tmp/ready.cwd")" rev-parse --show-toplevel)" = "$(cd "$shop-tree" && pwd -P)" ] && ! grep -q "from a worktree" "$G"'
+echo 3 > "$tmp/ready.rc"; bump qa doing "hub away" 2>/dev/null
+check "and a silent hub stops it there too" '[ $? -ne 0 ] && ! grep -q "hub away" "$SPEC"'
+
+# The close as the brief has it: qa's yes, the plan cut, then the brief's own line.
+in_shop; last=$(sed -n 's/^ *\(bump done done .*\)$/\1/p' "$here/../commands/spec-close.md")
+echo 0 > "$tmp/ready.rc"; bump done doing "qa done: gate green"; sed '/^the table$/d; s/^## Plan$/## Shipped/' "$G" > "$tmp/t" && cp "$tmp/t" "$G"
+all_of > "$tmp/shop-before"; echo 1 > "$tmp/ready.rc"; ( eval "$last" ) 2>/dev/null
+check "a refused close leaves the spec, the card and the summary as they were" '[ -n "$last" ] && kept'
+echo 0 > "$tmp/ready.rc"; : > "$tmp/agentink-cli.args"; eval "$last" >/dev/null
+check "a close in its real order passes: asked again after the plan is cut, then the summary goes and the card moves" \
+  '[ $? -eq 0 ] && grep -q "check ready ZZ-40 --for done --status done" "$tmp/agentink-cli.args" && grep -qx "status: done" "$G" && [ ! -f "$FAKE/$TDIR/summary.md" ] && grep -q "^- \[x\] .*ZZ-40" "$FAKE/$BOARD"'
+late=$(perl -0777 -ne 'while (/move_card (\w+)\b.{0,160}?\bbump \1\b/gis) { print "$ARGV: $1\n" }' "$here"/../commands/*.md "$here/../SKILL.md")
+check "no brief moves the card before its bump" '[ -z "$late" ] || { echo "$late"; false; }'
+SPEC_ROOT="$tmp/specs"; resolve_spec ZZ-1 2>/dev/null; rm -f "$tmp/ready.rc"
+
+had=$REPO; REPO="$tmp/repo"; mkdir -p "$REPO"
 git -C "$REPO" init -q; echo one > "$REPO/a"; echo skip > "$REPO/.gitignore"; git -C "$REPO" add a .gitignore
 git -C "$REPO" -c user.name=t -c user.email=t@example.com -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm one
 echo two > "$REPO/b"; echo no > "$REPO/skip"; A=$(snap); echo three >> "$REPO/a"; B=$(snap)
@@ -324,6 +389,11 @@ check "an actor whose predecessors left no note on the hub says so in its log" \
 cp "$F" "$tmp/spec-before"; : > "$tmp/agentink-cli.args"; bump researcher doing "on the host"
 check "a bump from a mission directory reaches the hub by the host's project, with 8 s to answer" \
   '[ $? -eq 0 ] && grep -qx -- "--timeout 8s spec move ZZ-20 researcher --status doing --note on the host --project vpsproj --origin flow" "$tmp/agentink-cli.args" && ! grep -q "project list" "$tmp/agentink-cli.args" && cmp -s "$F" "$tmp/spec-before" && grep -qx "step: researcher" "$IDX" && grep -q "^researcher · doing — on the host" "$TDIR/summary.md" && [ "$(vault_sum)" = "$V0" ]'
+mkdir -p "$tmp/.agentink"; echo '{"guards": ["require_current_checks"]}' > "$tmp/.agentink/workflow.json"; git -C "$tmp" init -q; : > "$tmp/agentink-cli.args"
+bump researcher doing "back" 2>"$tmp/err"; q0=$(cat "$tmp/err"); bump developer doing "guarded on the host" 2>"$tmp/err"
+check "a guarded move on a host asks for no checks and says so" \
+  '[ $? -eq 0 ] && [ -z "$q0" ] && ! grep -q "check ready" "$tmp/agentink-cli.args" && grep -q "not checked: a host has no spec routes" "$tmp/err"'
+rm -r "$tmp/.agentink" "$tmp/.git"
 echo late > "$tmp/agentink-cli.mode"; bump researcher doing "written late on the host" 2>/dev/null
 check "a move the hub answered too late leaves one log line" '[ $? -eq 0 ] && [ "$(grep -c " — written late on the host\$" "$F")" = 1 ]'
 echo 3 > "$tmp/agentink-cli.mode"; Z1=$(TZ=$ZONE date '+%Y-%m-%d %H:%M'); bump architect doing "no answer on the host" 2>"$tmp/err"; Z2=$(TZ=$ZONE date '+%Y-%m-%d %H:%M')
@@ -405,9 +475,9 @@ cd "$here_was" || exit 1; echo 1 > "$tmp/where.rc"; echo none > "$tmp/agentink-c
 # asked must be the same bytes, but for the one `host where` call. The baseline moves when
 # the vault path changes on purpose: FLOW_BASELINE=<that commit> bash flow.test.sh, then
 # the default below to it in the same commit.
-mac_run() {                                      # $1 = flow.sh, $2 = where.rc, $3 = where the result goes
-  rm -rf "$tmp/mac"; mkdir -p "$tmp/mac/vault/Boards" "$tmp/mac/specs" "$3"
-  ( o="$tmp/mac"; cd "$o" || exit 1; cp "$tmp/agentink-cli" "$o/agentink-cli"; echo "$2" > "$o/where.rc"
+mac_run() {                                      # $1 = flow.sh, $2 = where.rc, $3 = where the result goes: each run in a folder of its own, its path in the result cut to MAC
+  local m="$3.run/mac"; mkdir -p "$m/vault/Boards" "$m/specs" "$3"
+  ( o="$m"; cd "$o" || exit 1; cp "$tmp/agentink-cli" "$o/agentink-cli"; echo "$2" > "$o/where.rc"
     AGENTINK_BIN="$o/agentink-cli"; FLOW_INK_ALARM=2; SPEC_FLOW_ROOT="$o/specs"; SPEC_VAULT_DIR="$o/none"; FAKE="$o/vault"
     printf -- '---\nkanban-plugin: basic\n---\n\n## Backlog\n\n## Analyst\n\n## Researcher\n\n## Architect\n\n## Developer\n\n## QA\n\n## Done\n' > "$FAKE/Boards/Pipeline.md"
     S="$o/specs/ZZ-1-mac.md"; echo "$S" > "$o/agentink-cli.spec"; echo "$o" > "$o/agentink-cli.repo"
@@ -427,14 +497,15 @@ mac_run() {                                      # $1 = flow.sh, $2 = where.rc, 
       register_spec; echo "register $?"; move_card Developer; echo "card $?"; next_actor; board_sync; echo "sync $?"
       rm "$FAKE/$TDIR/summary.md"; bump done done "closed"; echo "done $?"; move_card Done x; echo "card $?"
     } > "$o/out" 2>&1 )
-  grep -c ' host where$' "$tmp/mac/agentink-cli.args" > "$3.where"; grep -v ' host where$' "$tmp/mac/agentink-cli.args" > "$tmp/mac/asked"
-  rm -f "$tmp/mac/agentink-cli.args" "$tmp/mac/agentink-cli" "$tmp/mac/where.rc"
-  cp -R "$tmp/mac/." "$3"
+  grep -c ' host where$' "$m/agentink-cli.args" > "$3.where"; grep -v ' host where$' "$m/agentink-cli.args" > "$m/asked"
+  rm -f "$m/agentink-cli.args" "$m/agentink-cli" "$m/where.rc"
+  find "$m" -type f -exec perl -pi -e 'BEGIN { $m = shift } s/\Q$m\E/MAC/g' "$m" {} +
+  cp -R "$m/." "$3"
 }
 if git -C "$here" show "${FLOW_BASELINE:-28bedd4}:./flow.sh" > "$tmp/flow.baseline.sh" 2>/dev/null; then
   # That commit predates the rename to agentinkd and agentink-cli (ADR 0044, 0045): compare behaviour, not names.
-  sed -i -e 's/inkd did not answer (ink exit/agentinkd did not answer (agentink-cli exit/' "$tmp/flow.baseline.sh"
-  mac_run "$tmp/flow.baseline.sh" 1 "$tmp/mac-today"; mac_run "$FLOW" 1 "$tmp/mac-1"; mac_run "$FLOW" 2 "$tmp/mac-2"
+  perl -pi -e 's/inkd did not answer \(ink exit/agentinkd did not answer (agentink-cli exit/' "$tmp/flow.baseline.sh"
+  mac_run "$tmp/flow.baseline.sh" 1 "$tmp/mac-today" & mac_run "$FLOW" 1 "$tmp/mac-1" & mac_run "$FLOW" 2 "$tmp/mac-2" & wait
   check "the Mac path, not a host or an agentink-cli without host, is byte for byte today's" \
     'grep -q "^bump 0" "$tmp/mac-today/out" && diff -r "$tmp/mac-today" "$tmp/mac-1" >&2 && diff -r "$tmp/mac-today" "$tmp/mac-2" >&2 && [ "$(cat "$tmp/mac-today.where")" = 0 ] && [ "$(cat "$tmp/mac-1.where")" = 1 ] && [ "$(cat "$tmp/mac-2.where")" = 1 ]'
 else

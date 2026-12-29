@@ -1,4 +1,4 @@
-# 0044 — Tablet-only (`>= 7"`) adaptive navigation shell for Android
+# 0060 — Tablet-only (`>= 7"`) adaptive navigation shell for Android
 
 - **Status:** accepted; the native shell is a reference draft since [ADR 0061](0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md)
 - **Date:** 2026-12-24

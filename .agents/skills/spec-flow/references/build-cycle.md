@@ -53,6 +53,21 @@ A finding about the **wording** of the spec, the ADR or a note is a `note`, unle
 the words promise a behaviour the code does not have. The session fixes a `note`
 in the round it arrives, without a review of the fix.
 
+Where the project guards its moves (`references/shell.md`, *Guarded moves*) a gate row
+with a command runs as `agentink-cli check run <ID> <row>`, and the whole verification as
+`agentink-cli check run <ID> gate`: the hub keeps the result with the code it ran on, and qa and
+the bumps read it from there, not from the round's line.
+
+There, each round's findings are handed over too, once its fixes are in:
+`agentink-cli check review <ID> --round <n> --findings <file>`, where the file is
+`{"scope": "full" | "delta", "model": "…", "findings": [{"id", "severity": "blocks" |
+"should" | "note", "title", "where", "outcome": "fixed" | "accepted_risk" | "follow_up" |
+"not_real" | "spec_conflict" | "open"}]}`. A round's file holds only the findings new in
+that round, and `[]` when it found nothing. A finding still open is brought up to date by
+sending its own round again, whole. The report on the closed spec counts from these files
+what the reviews found, how much was right and which rows failed after a clean round; it
+stops nothing, and a round nobody handed over is missing from it.
+
 A round is **green** when the review returns no `blocks` and no `should`, every
 proof and the pre-commit pass, and every local gate row shows what the plan said
 it must. A row shows it when each clause of its Behaviour, for each thing the

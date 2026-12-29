@@ -45,6 +45,7 @@ type journal struct {
 	Committed bool     `json:"committed"`
 	Dirs      []string `json:"dirs"`
 	Done      []string `json:"done"`
+	Created   []string `json:"created,omitempty"`
 }
 
 // Apply applies a staged restore. The hub calls it at start, before any index or store under the
@@ -87,6 +88,7 @@ type applier struct {
 	p          paths
 	pend       Pending
 	opt        Options
+	created    []string
 	rolledBack bool
 }
 
@@ -122,25 +124,58 @@ func (a *applier) run() error {
 	}
 
 	if !j.Committed {
-		if err := a.build(); err != nil {
-			return a.fail(err)
-		}
-
-		j = journal{Committed: true, Dirs: a.pend.Dirs}
-		if err := a.step("committed"); err != nil {
-			return err
-		}
-
-		if err := writeJSON(a.p.journal(), j); err != nil {
-			return a.fail(err)
-		}
-
-		if err := a.step("commit-written"); err != nil {
+		j, err = a.commit()
+		if err != nil {
 			return err
 		}
 	}
 
+	a.created = j.Created
+
 	return a.swapAll(j)
+}
+
+func (a *applier) commit() (journal, error) {
+	if err := a.build(); err != nil {
+		return journal{}, a.fail(err)
+	}
+
+	created, err := a.absentDirs()
+	if err != nil {
+		return journal{}, a.fail(err)
+	}
+
+	j := journal{Committed: true, Dirs: a.pend.Dirs, Created: created}
+	if err := a.step("committed"); err != nil {
+		return journal{}, err
+	}
+
+	if err := writeJSON(a.p.journal(), j); err != nil {
+		return journal{}, a.fail(err)
+	}
+
+	if err := a.step("commit-written"); err != nil {
+		return journal{}, err
+	}
+
+	return j, nil
+}
+
+func (a *applier) absentDirs() ([]string, error) {
+	var created []string
+
+	for _, rel := range a.pend.Dirs {
+		dir, err := dirOf(a.p.data, rel)
+		if err != nil {
+			return nil, err
+		}
+
+		if !exists(dir) {
+			created = append(created, rel)
+		}
+	}
+
+	return created, nil
 }
 
 func (a *applier) readJournal() (journal, error) {
@@ -393,7 +428,8 @@ func (a *applier) rollback(cause error) error {
 			continue
 		}
 
-		if exists(dir + oldSuffix) {
+		switch {
+		case exists(dir + oldSuffix):
 			_ = os.RemoveAll(dir + ".restore-failed")
 
 			if exists(dir) {
@@ -402,6 +438,9 @@ func (a *applier) rollback(cause error) error {
 
 			_ = os.Rename(dir+oldSuffix, dir)
 			_ = os.RemoveAll(dir + ".restore-failed")
+		case slices.Contains(a.created, rel):
+			// Newly created directory (no pre-existing live dir to restore): remove it cleanly.
+			_ = os.RemoveAll(dir)
 		}
 
 		_ = os.RemoveAll(dir + newSuffix)

@@ -18,6 +18,10 @@ GET /v1/events	profile
 GET /v1/files/content	profile
 GET /v1/files/search	profile
 GET /v1/hosts	instance
+GET /v1/improve/preview	profile
+GET /v1/improve/runs	profile
+GET /v1/improve/runs/{id}	profile
+GET /v1/improve/settings	profile
 GET /v1/inbox	profile
 GET /v1/knowledge/graph	profile
 GET /v1/knowledge/reports	profile
@@ -35,6 +39,8 @@ GET /v1/projects	profile
 GET /v1/projects/{slug}/modules	profile
 GET /v1/projects/{slug}/modules/shipped	profile
 GET /v1/projects/{slug}/specs/{id}	profile
+GET /v1/projects/{slug}/specs/{id}/checks	profile
+GET /v1/projects/{slug}/specs/{id}/review-report	profile
 GET /v1/projects/{slug}/village	profile
 GET /v1/projects/{slug}/workflow	profile
 GET /v1/questions/{id}	profile
@@ -61,6 +67,10 @@ POST /v1/devices	instance
 POST /v1/hosts	instance
 POST /v1/hosts/{name}/projects/{slug}	instance
 POST /v1/hosts/{name}/ssh	instance
+POST /v1/improve/runs	profile
+POST /v1/improve/runs/{id}/proposals/{n}/accept	profile
+POST /v1/improve/runs/{id}/proposals/{n}/reject	profile
+POST /v1/improve/runs/{id}/stop	profile
 POST /v1/knowledge/duckpgq/install	host
 POST /v1/knowledge/enrich	profile
 POST /v1/knowledge/report	profile
@@ -79,8 +89,6 @@ POST /v1/missions/{id}/review/finish	profile
 POST /v1/missions/{id}/stop	profile
 POST /v1/orders	profile
 POST /v1/orders/import	profile
-POST /v1/orders/{id}/decision	profile
-POST /v1/orders/{id}/run	profile
 POST /v1/profiles	instance
 POST /v1/projects	profile
 POST /v1/projects/{slug}/install	profile
@@ -88,9 +96,15 @@ POST /v1/projects/{slug}/missions	profile
 POST /v1/projects/{slug}/missions/preview	profile
 POST /v1/projects/{slug}/plans	profile
 POST /v1/projects/{slug}/specs	profile
+POST /v1/projects/{slug}/specs/{id}/checks/plan	profile
+POST /v1/projects/{slug}/specs/{id}/checks/ready	profile
+POST /v1/projects/{slug}/specs/{id}/checks/{row}/pass	profile
+POST /v1/projects/{slug}/specs/{id}/checks/{row}/results	profile
+POST /v1/projects/{slug}/specs/{id}/checks/{row}/waiver	profile
 POST /v1/projects/{slug}/specs/{id}/level	profile
 POST /v1/projects/{slug}/specs/{id}/log	profile
 POST /v1/projects/{slug}/specs/{id}/move	profile
+POST /v1/projects/{slug}/specs/{id}/review-rounds	profile
 POST /v1/projects/{slug}/village/generate	profile
 POST /v1/projects/{slug}/workflow/sync-skills	profile
 POST /v1/questions	profile
@@ -117,6 +131,7 @@ POST /v1/steward/test	instance
 POST /v1/system/pick-folder	host
 POST /v1/workflows/transform-prompt	host
 POST /v1/workspace/refresh	profile
+PUT /v1/improve/settings	profile
 PUT /v1/missions/{id}/review/comments/{cid}	profile
 PUT /v1/orders/{id}	profile
 PUT /v1/projects/{slug}/modules	profile

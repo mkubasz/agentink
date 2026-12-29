@@ -217,6 +217,10 @@ type subscribeRequest struct {
 	device string
 	kind   string
 	cursor string
+
+	mu        sync.Mutex
+	abandoned bool
+	sub       *Subscription
 }
 
 // New loads the identity's log and starts its mailbox goroutine. ctx bounds the
@@ -284,8 +288,19 @@ func (a *Activation) Subscribe(ctx context.Context, device, cursor string) (*Sub
 // [Event.Audience] is empty or names the kind, live and in the replay. A subscriber without a kind
 // sees only the events that have no audience restriction.
 func (a *Activation) SubscribeAs(ctx context.Context, device, kind, cursor string) (*Subscription, Replay, error) {
-	out, err := a.enqueue(ctx, request{sub: &subscribeRequest{device: device, kind: kind, cursor: cursor}})
+	sr := &subscribeRequest{device: device, kind: kind, cursor: cursor}
+
+	out, err := a.enqueue(ctx, request{sub: sr})
 	if err != nil {
+		sr.mu.Lock()
+		sr.abandoned = true
+		sub := sr.sub
+		sr.mu.Unlock()
+
+		if sub != nil {
+			sub.Close()
+		}
+
 		return nil, "", err
 	}
 
@@ -365,7 +380,7 @@ func (a *Activation) handle(req request) {
 		ack, err := a.apply(*req.cmd)
 		req.reply <- outcome{ack: ack, err: err}
 	case req.sub != nil:
-		sub, replay, err := a.attach(*req.sub)
+		sub, replay, err := a.attach(req.sub)
 		req.reply <- outcome{sub: sub, replay: replay, err: err}
 	}
 }
@@ -489,7 +504,15 @@ func (a *Activation) remember(cmd Command, ack Ack) {
 	a.seen[k] = seenCommand{name: cmd.Name, ack: ack}
 }
 
-func (a *Activation) attach(req subscribeRequest) (*Subscription, Replay, error) {
+func (a *Activation) attach(req *subscribeRequest) (*Subscription, Replay, error) {
+	req.mu.Lock()
+	if req.abandoned {
+		req.mu.Unlock()
+
+		return nil, "", context.Canceled
+	}
+	req.mu.Unlock()
+
 	replay := ReplayNone
 
 	var missed []Event
@@ -520,9 +543,19 @@ func (a *Activation) attach(req subscribeRequest) (*Subscription, Replay, error)
 		sub.ch <- ev
 	}
 
+	req.mu.Lock()
+	if req.abandoned {
+		req.mu.Unlock()
+
+		return nil, "", context.Canceled
+	}
+
 	a.mu.Lock()
 	a.subs[sub] = struct{}{}
 	a.mu.Unlock()
+
+	req.sub = sub
+	req.mu.Unlock()
 
 	return sub, replay, nil
 }

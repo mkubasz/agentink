@@ -221,6 +221,8 @@ type Filter struct {
 // by late poll events.
 type Missions struct {
 	mu          sync.RWMutex
+	stateLockMu sync.Mutex
+	stateLocks  map[string]*sync.Mutex
 	byID        map[string]api.MissionView
 	byKey       map[string]string // project\x00idempotency_key -> mission_id
 	bySession   map[string]string // profile\x00agent_session_id -> mission_id
@@ -262,7 +264,30 @@ func NewMissions() *Missions {
 		hubLaunched: map[string]struct{}{},
 		unsureIDs:   map[string]struct{}{},
 		waiting:     map[string]QueuedData{},
+		stateLocks:  map[string]*sync.Mutex{},
 	}
+}
+
+// LockState serializes read-decide-publish activity state transitions for one
+// mission across concurrent callers (e.g. dispatchmission.SendInput and
+// recordactivity.publishState). Callers must not hold m.mu when calling
+// LockState.
+func (m *Missions) LockState(missionID string) func() {
+	m.stateLockMu.Lock()
+	if m.stateLocks == nil {
+		m.stateLocks = map[string]*sync.Mutex{}
+	}
+
+	l, ok := m.stateLocks[missionID]
+	if !ok {
+		l = &sync.Mutex{}
+		m.stateLocks[missionID] = l
+	}
+	m.stateLockMu.Unlock()
+
+	l.Lock()
+
+	return l.Unlock
 }
 
 func (m *Missions) indexSessionLocked(profile, sessionID, missionID string) {
@@ -804,6 +829,7 @@ func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
 	view.ActivityDetail = d.Detail
 	view.ActivitySubagentID = d.SubagentID
 	view.ActivityToolCallID = d.ToolCallID
+	view.PendingPermissions = activity.ClonePendingPermissions(d.PendingPermissions)
 	view.ActivitySince = &since
 
 	if s := strings.TrimSpace(d.AgentSessionID); s != "" {
@@ -818,7 +844,14 @@ func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
 
 // ActivityStateOf returns a mission's current activity state.
 func ActivityStateOf(v api.MissionView) activity.State {
-	st := activity.State{State: v.ActivityState, Tool: v.ActivityTool, Detail: v.ActivityDetail, SubagentID: v.ActivitySubagentID, ToolCallID: v.ActivityToolCallID}
+	st := activity.State{
+		State:              v.ActivityState,
+		Tool:               v.ActivityTool,
+		Detail:             v.ActivityDetail,
+		SubagentID:         v.ActivitySubagentID,
+		ToolCallID:         v.ActivityToolCallID,
+		PendingPermissions: activity.ClonePendingPermissions(v.PendingPermissions),
+	}
 	if v.ActivitySince != nil {
 		st.Since = *v.ActivitySince
 	}
@@ -1188,7 +1221,9 @@ func sortMissionsDesc(out []api.MissionView) {
 func (m *Missions) cloneMissionViewLocked(v api.MissionView) api.MissionView {
 	out := cloneMissionView(v)
 
-	if p, err := m.profiles.Get(out.Profile); err == nil && out.Profile != "" && !IsTerminalMissionStatus(out.Status) {
+	if IsTerminalMissionStatus(out.Status) {
+		out.PendingPermissions = nil
+	} else if p, err := m.profiles.Get(out.Profile); err == nil && out.Profile != "" {
 		out.WaitKeys = p.WaitKeys(ActivityStateOf(out))
 	}
 
@@ -1215,6 +1250,7 @@ func cloneMissionView(v api.MissionView) api.MissionView {
 	v.Handle = cloneStringMap(v.Handle)
 	v.SkillItems = append([]api.SkillPreviewItem(nil), v.SkillItems...)
 	v.HostSkipped = slices.Clone(v.HostSkipped)
+	v.PendingPermissions = activity.ClonePendingPermissions(v.PendingPermissions)
 
 	if v.Worktree != nil {
 		w := *v.Worktree
@@ -1260,10 +1296,18 @@ const IdlePromptDelay = 60 * time.Second
 // commands finish cleanly without flickering in Inbox.
 const AgyCommandPermissionDelay = 2 * time.Second
 
+// PermissionAnswerCooldown is how long an answered tool-backed permission stays
+// out of the Inbox while waiting for PostToolUse. Fast commands finish before
+// it elapses; if the terminal prompt still waits (e.g. a key arrived during agy
+// auto-mode evaluation or missed), the mission re-surfaces in Inbox so the
+// owner can click again.
+const PermissionAnswerCooldown = 5 * time.Second
+
 // InboxAt is when a mission waiting on the owner enters the Inbox: at once
-// for an explicit permission (or after a 2s grace for agy run_command), after
-// IdlePromptDelay for a prompt; nil for any other state and for a mission that
-// ended (AQ5 A).
+// for an explicit permission (or after a 2s grace for agy run_command, and
+// PermissionAnswerCooldown after an Inbox key press while awaiting PostToolUse),
+// after IdlePromptDelay for a prompt; nil for any other state and for a mission
+// that ended (AQ5 A).
 func InboxAt(v api.MissionView) *time.Time {
 	if v.ActivitySince == nil || IsTerminalMissionStatus(v.Status) {
 		return nil
@@ -1276,6 +1320,12 @@ func InboxAt(v api.MissionView) *time.Time {
 		at = *v.ActivitySince
 		if strings.EqualFold(v.Profile, activity.AgentAgy) && strings.EqualFold(v.ActivityTool, "run_command") {
 			at = at.Add(AgyCommandPermissionDelay)
+		}
+
+		if len(v.PendingPermissions) > 0 && v.PendingPermissions[0].LastKeySentAt != nil {
+			if cooldown := v.PendingPermissions[0].LastKeySentAt.Add(PermissionAnswerCooldown); cooldown.After(at) {
+				at = cooldown
+			}
 		}
 	case activity.ActivityAwaitingPrompt:
 		at = v.ActivitySince.Add(IdlePromptDelay)

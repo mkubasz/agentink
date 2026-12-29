@@ -75,8 +75,7 @@ type OrdersListResponse struct {
 	Orders      []Order `json:"orders"`
 }
 
-// OrderResponse wraps a single Order returned by GET, POST, PUT, and decision
-// endpoints.
+// OrderResponse wraps a single Order returned by GET, POST and PUT.
 type OrderResponse struct {
 	Order Order `json:"order"`
 }
@@ -137,36 +136,6 @@ type ImportOrdersResponse struct {
 	Seeded      bool                 `json:"seeded"`
 	Initialized bool                 `json:"initialized"`
 	Orders      []Order              `json:"orders"`
-}
-
-// RunOrderRequest is the optional payload for POST /v1/orders/{id}/run.
-type RunOrderRequest struct {
-	Mode       string `json:"mode,omitempty"`
-	ProviderID string `json:"provider_id,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Feedback   string `json:"feedback,omitempty"`
-}
-
-// OrderRunMeta reports execution metadata for an improvement cycle run.
-type OrderRunMeta struct {
-	Mode           string `json:"mode"`
-	ProviderID     string `json:"provider_id,omitempty"`
-	Model          string `json:"model,omitempty"`
-	FallbackUsed   bool   `json:"fallback_used"`
-	FallbackReason string `json:"fallback_reason,omitempty"`
-	DurationMs     int64  `json:"duration_ms"`
-}
-
-// RunOrderResponse is returned by POST /v1/orders/{id}/run.
-type RunOrderResponse struct {
-	Order Order        `json:"order"`
-	Run   OrderRunMeta `json:"run"`
-}
-
-// OrderDecisionRequest is the payload for POST /v1/orders/{id}/decision.
-type OrderDecisionRequest struct {
-	Action   string `json:"action"`
-	Feedback string `json:"feedback,omitempty"`
 }
 
 // What an improvement run works on (INK-2, ADR 0075).

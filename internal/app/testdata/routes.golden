@@ -18,6 +18,10 @@ GET /v1/events	stream	stream
 GET /v1/files/content	400	400
 GET /v1/files/search	404	404
 GET /v1/hosts	200	200
+GET /v1/improve/preview	404	400
+GET /v1/improve/runs	404	200
+GET /v1/improve/runs/{id}	404	404
+GET /v1/improve/settings	404	200
 GET /v1/inbox	200	200
 GET /v1/knowledge/graph	200	200
 GET /v1/knowledge/reports	200	200
@@ -35,6 +39,8 @@ GET /v1/projects	200	200
 GET /v1/projects/{slug}/modules	404	404
 GET /v1/projects/{slug}/modules/shipped	404	404
 GET /v1/projects/{slug}/specs/{id}	404	404
+GET /v1/projects/{slug}/specs/{id}/checks	404	404
+GET /v1/projects/{slug}/specs/{id}/review-report	404	404
 GET /v1/projects/{slug}/village	404	404
 GET /v1/projects/{slug}/workflow	404	404
 GET /v1/questions/{id}	400	400
@@ -60,6 +66,10 @@ POST /v1/devices	400	415
 POST /v1/hosts	400	415
 POST /v1/hosts/{name}/projects/{slug}	404	415
 POST /v1/hosts/{name}/ssh	400	415
+POST /v1/improve/runs	404	415
+POST /v1/improve/runs/{id}/proposals/{n}/accept	404	415
+POST /v1/improve/runs/{id}/proposals/{n}/reject	404	415
+POST /v1/improve/runs/{id}/stop	404	415
 POST /v1/knowledge/duckpgq/install	200	415
 POST /v1/knowledge/enrich	400	415
 POST /v1/knowledge/report	400	415
@@ -78,8 +88,6 @@ POST /v1/missions/{id}/review/finish	404	415
 POST /v1/missions/{id}/stop	403	415
 POST /v1/orders	400	415
 POST /v1/orders/import	400	415
-POST /v1/orders/{id}/decision	400	415
-POST /v1/orders/{id}/run	400	415
 POST /v1/profiles	400	415
 POST /v1/projects	400	415
 POST /v1/projects/{slug}/install	404	415
@@ -87,9 +95,15 @@ POST /v1/projects/{slug}/missions	400	415
 POST /v1/projects/{slug}/missions/preview	400	415
 POST /v1/projects/{slug}/plans	400	415
 POST /v1/projects/{slug}/specs	400	415
+POST /v1/projects/{slug}/specs/{id}/checks/plan	400	415
+POST /v1/projects/{slug}/specs/{id}/checks/ready	400	415
+POST /v1/projects/{slug}/specs/{id}/checks/{row}/pass	404	415
+POST /v1/projects/{slug}/specs/{id}/checks/{row}/results	400	415
+POST /v1/projects/{slug}/specs/{id}/checks/{row}/waiver	400	415
 POST /v1/projects/{slug}/specs/{id}/level	400	415
 POST /v1/projects/{slug}/specs/{id}/log	400	415
 POST /v1/projects/{slug}/specs/{id}/move	400	415
+POST /v1/projects/{slug}/specs/{id}/review-rounds	400	415
 POST /v1/projects/{slug}/village/generate	404	415
 POST /v1/projects/{slug}/workflow/sync-skills	404	415
 POST /v1/questions	400	415
@@ -116,6 +130,7 @@ POST /v1/steward/test	400	415
 POST /v1/system/pick-folder	stream	stream
 POST /v1/workflows/transform-prompt	400	415
 POST /v1/workspace/refresh	200	415
+PUT /v1/improve/settings	404	415
 PUT /v1/missions/{id}/review/comments/{cid}	404	415
 PUT /v1/orders/{id}	400	415
 PUT /v1/projects/{slug}/modules	405	415

@@ -1,7 +1,7 @@
 // Package domain implements the isolated Orders bounded context: validation,
-// payload caps, legacy camelCase import normalization, deterministic and
-// LLM-backed improvement evaluation, pure promotion/rejection decisions, and
-// atomic 0600 JSON persistence (ADR 0020).
+// payload caps, legacy camelCase import normalization, atomic 0600 JSON
+// persistence (ADR 0020), and what an improvement run asks its writer and its
+// judge and reads from their answers (ADR 0075).
 package domain
 
 import (
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,12 +20,10 @@ import (
 
 // Sentinel errors returned by Orders domain operations.
 var (
-	ErrNotFound             = errors.New("orders: order not found")
-	ErrConflict             = errors.New("orders: conflict")
-	ErrValidation           = errors.New("orders: validation error")
-	ErrProviderUnconfigured = errors.New("orders: no AI provider configured")
-	ErrProviderConfig       = errors.New("orders: provider configuration or authentication error")
-	ErrProviderFailed       = errors.New("orders: AI provider evaluation failed")
+	ErrNotFound       = errors.New("orders: order not found")
+	ErrConflict       = errors.New("orders: conflict")
+	ErrValidation     = errors.New("orders: validation error")
+	ErrProviderConfig = errors.New("orders: provider configuration or authentication error")
 )
 
 // Payload size and count limits enforced on all Order write and import paths.
@@ -36,7 +33,6 @@ const (
 	MaxMetaRunes          = 120
 	MaxPromptBytes        = 65536
 	MaxRationaleBytes     = 4096
-	MaxFeedbackBytes      = 4096
 	MaxTags               = 20
 	MaxTagRunes           = 48
 	MaxRubricItems        = 30
@@ -46,21 +42,15 @@ const (
 	MaxHistory            = 100
 	MaxHistoryVerRunes    = 32
 	MaxHistoryNoteRunes   = 500
+	MaxHistoryPrompts     = 10 // the newest that keep their text
 	MaxFeedbackLog        = 100
 	MaxFeedbackEntryBytes = 2000
 )
 
-// Evaluation modes, golden-test statuses, and owner decision actions.
+// Golden-test statuses that an Order may have stored. No run reads or writes them.
 const (
-	ModeAuto      = "auto"
-	ModeAI        = "ai"
-	ModeHeuristic = "heuristic"
-
 	StatusPass = "PASS"
 	StatusFail = "FAIL"
-
-	ActionPromote = "promote"
-	ActionReject  = "reject"
 )
 
 const (
@@ -72,11 +62,7 @@ func isEmptyJSON(raw json.RawMessage) bool {
 	return len(raw) == 0 || string(raw) == jsonNull
 }
 
-var (
-	orderIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
-	versionPattern = regexp.MustCompile(`^v(\d+)$`)
-	rcVerPattern   = regexp.MustCompile(`^v(\d+)-rc(\d+)$`)
-)
+var orderIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 
 // GenerateID returns a new lowercase ULID-backed Order identifier.
 func GenerateID() string {
@@ -305,19 +291,40 @@ func normalizeHistory(items []api.OrderHistoryEntry) ([]api.OrderHistoryEntry, e
 			return nil, fmt.Errorf("%w: history note exceeds %d characters", ErrValidation, MaxHistoryNoteRunes)
 		}
 
+		if len(it.Prompt) > MaxPromptBytes {
+			return nil, fmt.Errorf("%w: a prompt in the history is at most %d KB", ErrValidation, MaxPromptBytes>>10)
+		}
+
 		if it.Score < 0 || it.Score > 100 {
 			return nil, fmt.Errorf("%w: history score must be between 0 and 100", ErrValidation)
 		}
 
 		out = append(out, api.OrderHistoryEntry{
-			Ver:   ver,
-			Score: it.Score,
-			Note:  note,
-			At:    strings.TrimSpace(it.At),
+			Ver:    ver,
+			Score:  it.Score,
+			Note:   note,
+			At:     strings.TrimSpace(it.At),
+			Prompt: it.Prompt,
 		})
 	}
 
-	return out, nil
+	return cutHistoryPrompts(out), nil
+}
+
+func cutHistoryPrompts(history []api.OrderHistoryEntry) []api.OrderHistoryEntry {
+	kept := 0
+
+	for i := range history {
+		if history[i].Prompt == "" {
+			continue
+		}
+
+		if kept++; kept > MaxHistoryPrompts {
+			history[i].Prompt = ""
+		}
+	}
+
+	return history
 }
 
 func normalizePipeline(p *api.OrderPipeline, clampStage bool) error {
@@ -381,183 +388,6 @@ func CloneOrder(o api.Order) api.Order {
 	return cp
 }
 
-// DecidePromote promotes a stage-4 candidate into production (pure transition,
-// zero I/O). Returns ErrConflict if the candidate is not ready for sign-off.
-func DecidePromote(order api.Order, now time.Time) (api.Order, error) {
-	if order.Pipeline.Stage < 4 || strings.TrimSpace(order.Pipeline.CandidatePrompt) == "" {
-		return api.Order{}, fmt.Errorf("%w: order has no stage-4 candidate ready to promote", ErrConflict)
-	}
-
-	next := CloneOrder(order)
-	ts := now.UTC().Format(time.RFC3339)
-	promotedVer := nextMajorVersion(next.Version)
-	candVer := strings.TrimSpace(next.Pipeline.CandidateVer)
-
-	next.Version = promotedVer
-	next.Prompt = next.Pipeline.CandidatePrompt
-	next.Score = next.Pipeline.CandidateScore
-
-	if strings.TrimSpace(next.Pipeline.CandidatePassRate) != "" {
-		next.PassRate = strings.TrimSpace(next.Pipeline.CandidatePassRate)
-	}
-
-	for i := range next.GoldenTests {
-		if next.GoldenTests[i].CandStatus != "" {
-			next.GoldenTests[i].ProdStatus = next.GoldenTests[i].CandStatus
-		}
-	}
-
-	note := "Promoted candidate"
-	if candVer != "" {
-		note = "Promoted " + candVer
-	}
-
-	if rat := strings.TrimSpace(next.Pipeline.Rationale); rat != "" {
-		note = truncateRunes(note+": "+rat, MaxHistoryNoteRunes)
-	}
-
-	entry := api.OrderHistoryEntry{
-		Ver:   promotedVer,
-		Score: next.Score,
-		Note:  note,
-		At:    ts,
-	}
-
-	next.History = prependHistory(next.History, entry)
-	next.Pipeline.Stage = 1
-	next.Pipeline.CandidateVer = nextCandidateVersion(promotedVer, "")
-	next.Pipeline.CandidatePrompt = next.Prompt
-	next.Pipeline.CandidateScore = next.Score
-	next.Pipeline.CandidatePassRate = next.PassRate
-	next.Pipeline.Rationale = ""
-	next.UpdatedAt = ts
-
-	return next, nil
-}
-
-// DecideReject records optional owner feedback and moves the pipeline back to
-// stage 2 without modifying production fields (pure transition, zero I/O).
-func DecideReject(order api.Order, feedback string, now time.Time) (api.Order, error) {
-	trimmed := strings.TrimSpace(feedback)
-	if len(trimmed) > MaxFeedbackBytes {
-		return api.Order{}, fmt.Errorf("%w: feedback exceeds %d bytes", ErrValidation, MaxFeedbackBytes)
-	}
-
-	next := CloneOrder(order)
-	ts := now.UTC().Format(time.RFC3339)
-
-	if trimmed != "" {
-		entry := api.OrderFeedbackEntry{
-			Text: truncateBytes(trimmed, MaxFeedbackEntryBytes),
-			At:   ts,
-		}
-		next.Pipeline.FeedbackLog = prependFeedback(next.Pipeline.FeedbackLog, entry)
-	}
-
-	next.Pipeline.Stage = 2
-	next.UpdatedAt = ts
-
-	return next, nil
-}
-
-func prependHistory(list []api.OrderHistoryEntry, entry api.OrderHistoryEntry) []api.OrderHistoryEntry {
-	out := make([]api.OrderHistoryEntry, 0, min(len(list)+1, MaxHistory))
-	out = append(out, entry)
-
-	for _, item := range list {
-		if len(out) >= MaxHistory {
-			break
-		}
-
-		out = append(out, item)
-	}
-
-	return out
-}
-
-func prependFeedback(list []api.OrderFeedbackEntry, entry api.OrderFeedbackEntry) []api.OrderFeedbackEntry {
-	out := make([]api.OrderFeedbackEntry, 0, min(len(list)+1, MaxFeedbackLog))
-	out = append(out, entry)
-
-	for _, item := range list {
-		if len(out) >= MaxFeedbackLog {
-			break
-		}
-
-		out = append(out, item)
-	}
-
-	return out
-}
-
-func nextMajorVersion(ver string) string {
-	m := versionPattern.FindStringSubmatch(strings.TrimSpace(ver))
-	if len(m) == 2 {
-		if n, err := strconv.Atoi(m[1]); err == nil && n >= 0 {
-			return fmt.Sprintf("v%d", n+1)
-		}
-	}
-
-	return "v2"
-}
-
-func nextCandidateVersion(prodVer, prevCandVer string) string {
-	targetMajor := nextMajorVersion(prodVer)
-
-	m := rcVerPattern.FindStringSubmatch(strings.TrimSpace(prevCandVer))
-	if len(m) == 3 && ("v"+m[1]) == targetMajor {
-		if rc, err := strconv.Atoi(m[2]); err == nil && rc >= 1 {
-			return fmt.Sprintf("%s-rc%d", targetMajor, rc+1)
-		}
-	}
-
-	return targetMajor + "-rc1"
-}
-
-func computePassRate(tests []api.OrderGoldenTest, useCand bool) string {
-	if len(tests) == 0 {
-		return "0/0"
-	}
-
-	passed := 0
-
-	for _, gt := range tests {
-		status := gt.ProdStatus
-		if useCand {
-			status = gt.CandStatus
-		}
-
-		if status == StatusPass {
-			passed++
-		}
-	}
-
-	return fmt.Sprintf("%d/%d", passed, len(tests))
-}
-
-func truncateRunes(s string, maxRunes int) string {
-	if utf8.RuneCountInString(s) <= maxRunes {
-		return s
-	}
-
-	runes := []rune(s)
-
-	return string(runes[:maxRunes])
-}
-
-func truncateBytes(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-
-	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-
-	return s[:cut]
-}
-
 // ParseImportOrder parses a single raw JSON order from POST /v1/orders/import,
 // tolerating both canonical snake_case and legacy browser camelCase fields.
 // Returns the parsed order, extracted ID (for skipped reporting), and any error.
@@ -619,15 +449,12 @@ func decodeImportOrderFields(id string, fields map[string]json.RawMessage, now t
 		ver = "v1"
 	}
 
-	score := firstIntField(fields, 80, "score")
+	score := firstIntField(fields, 0, "score")
 	prompt := firstStringField(fields, "prompt")
 
 	passRate := strings.TrimSpace(firstStringField(fields, "pass_rate", "passRate"))
-	if passRate == "" {
-		passRate = computePassRate(tests, false)
-	}
 
-	pipe, err := parseImportPipeline(firstRawField(fields, "pipeline"), ver, score, passRate, prompt)
+	pipe, err := parseImportPipeline(firstRawField(fields, "pipeline"))
 	if err != nil {
 		return api.Order{}, err
 	}
@@ -732,15 +559,9 @@ func parseImportGoldenTests(raw json.RawMessage) ([]api.OrderGoldenTest, error) 
 	return out, nil
 }
 
-func parseImportPipeline(raw json.RawMessage, prodVer string, prodScore int, prodPassRate, prodPrompt string) (api.OrderPipeline, error) {
-	base := api.OrderPipeline{
-		Stage:             1,
-		CandidateVer:      nextCandidateVersion(prodVer, ""),
-		CandidateScore:    min(99, prodScore+5),
-		CandidatePassRate: prodPassRate,
-		CandidatePrompt:   prodPrompt,
-		FeedbackLog:       []api.OrderFeedbackEntry{},
-	}
+// parseImportPipeline takes what the import has, and makes up no candidate.
+func parseImportPipeline(raw json.RawMessage) (api.OrderPipeline, error) {
+	base := api.OrderPipeline{Stage: 1, FeedbackLog: []api.OrderFeedbackEntry{}}
 
 	if isEmptyJSON(raw) {
 		return base, nil
@@ -753,22 +574,11 @@ func parseImportPipeline(raw json.RawMessage, prodVer string, prodScore int, pro
 
 	base.Stage = firstIntField(m, 1, "stage", "current_stage", "currentStage")
 
-	if cv := strings.TrimSpace(firstStringField(m, "candidate_ver", "candidateVer", "candidate_version", "candidateVersion", "target_version", "targetVersion")); cv != "" {
-		base.CandidateVer = cv
-	}
-
-	base.CandidateScore = firstIntField(m, base.CandidateScore, "candidate_score", "candidateScore")
-
-	if cpr := strings.TrimSpace(firstStringField(m, "candidate_pass_rate", "candidatePassRate")); cpr != "" {
-		base.CandidatePassRate = cpr
-	}
-
+	base.CandidateVer = strings.TrimSpace(firstStringField(m, "candidate_ver", "candidateVer", "candidate_version", "candidateVersion", "target_version", "targetVersion"))
+	base.CandidateScore = firstIntField(m, 0, "candidate_score", "candidateScore")
+	base.CandidatePassRate = strings.TrimSpace(firstStringField(m, "candidate_pass_rate", "candidatePassRate"))
 	base.Rationale = firstStringField(m, "rationale")
-
-	if cp := firstStringField(m, "candidate_prompt", "candidatePrompt"); cp != "" {
-		base.CandidatePrompt = cp
-	}
-
+	base.CandidatePrompt = firstStringField(m, "candidate_prompt", "candidatePrompt")
 	base.LastRunMode = firstStringField(m, "last_run_mode", "lastRunMode")
 	base.LastRunProvider = firstStringField(m, "last_run_provider", "lastRunProvider")
 	base.LastRunModel = firstStringField(m, "last_run_model", "lastRunModel")

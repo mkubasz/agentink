@@ -234,6 +234,7 @@ const (
 	cliRoot      = "internal/cli"
 	cliQuestions = "questions"
 	cliKit       = "clikit"
+	cliCheck     = cliRoot + "/check"
 	inboxDomain  = "internal/inbox/domain"
 )
 
@@ -244,6 +245,7 @@ const (
 var cliPackages = map[string][]string{
 	cliKit:       {},
 	cliQuestions: {cliKit},
+	"check":      {cliKit, cliQuestions},
 	"hook":       {cliKit},
 	"host":       {cliKit},
 	"instance":   {cliKit},
@@ -258,6 +260,7 @@ var cliPackages = map[string][]string{
 // platform and the contracts (the CLI is a thin client of agentinkd, ADR 0007).
 // The roots of these packages are listed with their sub-packages as prefixes.
 var cliHubImports = map[string][]string{
+	cliCheck:                     {"internal/specflow/domain/workflowkit"},
 	"internal/cli/hook":          {agentsDomain + "/hookprovider", agentsDomain + "/observed"},
 	"internal/cli/host":          {agentsDomain + "/profiles", agentsDomain + "/rex", machineDaemon},
 	"internal/cli/instance":      {"internal/worlds/domain"},
@@ -494,6 +497,10 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"host to agents review":      {"internal/cli/host", module + agentsDomain + "/review", false},
 		"spec to workflowkit":        {"internal/cli/spec", module + "internal/specflow/domain/workflowkit", true},
 		"spec to the app":            {"internal/cli/spec", module + "internal/app", false},
+		"check to clikit":            {cliCheck, module + "internal/cli/clikit", true},
+		"check to questions":         {cliCheck, module + "internal/cli/questions", true},
+		"check to workflowkit":       {cliCheck, module + "internal/specflow/domain/workflowkit", true},
+		"check to the app":           {cliCheck, module + "internal/app", false},
 		"hub to cli":                 {"internal/inbox/askquestion", module + "internal/cli/clikit", false},
 		"hub to host daemon":         {"internal/hosts/hostlink", module + machineDaemon, false},
 		"branch to hosts domain":     {sliceRelayBranch, module + "internal/hosts/domain", true},

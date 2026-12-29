@@ -1,0 +1,14 @@
+{"proposals": [
+  {"old_text": "- [ ] 2. The kettle is checked in the morning — D2",
+   "new_text": "- [ ] 2. The kettle is checked in the morning, and the window stays shut until it works — D2",
+   "why": "When the bell was broken you kept the door shut. The plan should say the same of a broken kettle.", "cases": ["C1"]},
+  {"old_text": "| G3 | The board can be read from the street |",
+   "new_text": "| G3 | The board can be read from where the line starts, with the day a tea is back |",
+   "why": "You want people to learn that something is gone before they wait for it.", "cases": ["C2"]},
+  {"old_text": "so that nobody has to come in for a cup.",
+   "new_text": "so that nobody has to come in for a cup.\nWhat is sold out is written where the line starts.",
+   "why": "The goal can say it in one line, so that the board is not forgotten.", "cases": ["C2"]},
+  {"old_text": "- D1: Tea only, no coffee.",
+   "new_text": "- D1: Tea and coffee.",
+   "why": "Coffee would bring more people to the window.", "cases": ["C3"]}
+]}

@@ -52,7 +52,7 @@ its predecessors' feedback, never the conversation.*
    ┌──────── session mode: one run = one actor ────────────────────────┐
    │  resolve_spec  → the state comes from FILES, not the conversation: │
    │                  spec.md (step/status/mode) + the note's log       │
-   │  open_note, move_card, bump                                        │
+   │  open_note, bump, move_card                                        │
    │                                                                    │
    │   ┌────── actor: work → clarify → critique → feedback ─────────┐   │
    │   │  work      long form → vault: 0N-actor.md ## Work          │   │
@@ -139,7 +139,7 @@ than the builder); everyone else on the session's model.
 One `/spec AW-26` in `subagents` mode, read top to bottom:
 
 1. **Start + work.** The session resolves the spec from the files (step
-   architect, mode subagents), opens the note, moves the card, bumps, and starts
+   architect, mode subagents), opens the note, bumps, moves the card, and starts
    the architect with its command file and paths — never a summary. The architect
    reads the analyst's and the researcher's feedback and writes `## Work`.
 2. **Clarify.** The architect cannot ask the owner, so it writes three decision
@@ -152,7 +152,7 @@ One `/spec AW-26` in `subagents` mode, read top to bottom:
    agent, which settles each one and writes `## Critique`.
 4. **Feedback + continue.** The architect writes `## Feedback`, the summary's
    *How* and *Decisions*, the spec's *Plan* and the ADR as proposed, and returns.
-   The session verifies the feedback, moves the card to Developer, bumps, detects
+   The session verifies the feedback, bumps, moves the card to Developer, detects
    the next actor from the files and starts a fresh developer subagent. It does
    not stop for `/compact` or another `/spec AW-26`.
 

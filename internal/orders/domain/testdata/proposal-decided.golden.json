@@ -1,0 +1,11 @@
+{
+  "run_id": "01JTESTIMPROVERUN000000001",
+  "proposal": 1,
+  "decision": "rejected",
+  "reason": "too broad for this milestone",
+  "spec_id": "INK-70",
+  "order_id": "ord-spec-architect",
+  "old_text": "Keep the old route open.",
+  "new_text": "Remove the route.",
+  "why": "Reduces remote attack surface"
+}

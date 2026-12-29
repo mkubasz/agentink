@@ -323,9 +323,54 @@ type expeditionKeySender interface {
 	SendKey(ctx context.Context, handle map[string]string, key string) error
 }
 
+// allowedExpeditionKeys mirrors the base safe allowlist for interactive TUI
+// keys. Scout expeditions never declare custom profile chords, so arbitrary
+// modified chords are rejected before reaching the terminal runtime.
+var allowedExpeditionKeys = map[string]string{
+	"1":      "1",
+	"2":      "2",
+	"3":      "3",
+	"4":      "4",
+	"5":      "5",
+	"6":      "6",
+	"7":      "7",
+	"8":      "8",
+	"9":      "9",
+	"y":      "y",
+	"n":      "n",
+	"enter":  "enter",
+	"esc":    "escape",
+	"escape": "escape",
+	"up":     "up",
+	"down":   "down",
+	"left":   "left",
+	"right":  "right",
+	"tab":    "tab",
+	"space":  "space",
+}
+
+func normalizeExpeditionKey(key string) (string, error) {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if k == "" {
+		return "", domain.ErrEmptyMessage
+	}
+
+	canon, ok := allowedExpeditionKeys[k]
+	if !ok {
+		return "", fmt.Errorf("%w: unsupported key %q", domain.ErrEmptyMessage, key)
+	}
+
+	return canon, nil
+}
+
 func (h *Handler) deliverExpeditionInput(ctx context.Context, handle map[string]string, req api.SendMissionInputRequest, isKey bool) error {
 	if !isKey {
 		return h.launcher.SendInput(ctx, handle, req.Text)
+	}
+
+	key, err := normalizeExpeditionKey(req.Key)
+	if err != nil {
+		return err
 	}
 
 	ks, ok := h.launcher.(expeditionKeySender)
@@ -333,7 +378,7 @@ func (h *Handler) deliverExpeditionInput(ctx context.Context, handle map[string]
 		return ErrRuntimeUnavailable
 	}
 
-	return ks.SendKey(ctx, handle, req.Key)
+	return ks.SendKey(ctx, handle, key)
 }
 
 // StopExpedition stops a running Scout and records ScoutExpeditionStopped.

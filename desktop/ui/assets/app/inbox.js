@@ -810,10 +810,13 @@ export function createInboxView(ctx) {
       { class: 'inbox-group inbox-waiting' },
       el('div', { class: 'inbox-group-header' }, el('h2', { class: 'inbox-group-title' }, t.inboxWaitingHeading || 'Agents waiting on you'), el('span', { class: 'pill' }, String(rows.length))),
       ...rows.map((ms) => {
-        const canSend = launchOn && ms.status === 'running';
+        const isExternal = ms.runtime_kind === 'external';
+        const canSend = launchOn && ms.status === 'running' && !isExternal;
         const isSending = inboxReplySending.has(ms.mission_id);
         const needsPerm = ms.activity_state === 'awaiting_permission';
-        const permSpec = needsPerm ? permissionQuickActions(ms.wait_keys, ms.activity_tool, ms.activity_detail) : null;
+        const permSpec = needsPerm
+          ? permissionQuickActions(ms.wait_keys, ms.activity_tool, ms.activity_detail, ms.pending_permissions)
+          : null;
         const inputId = `inbox-reply-${ms.mission_id}`;
         const textarea = el('textarea', {
           id: inputId,
@@ -858,12 +861,31 @@ export function createInboxView(ctx) {
                 'div',
                 { class: 'inbox-perm-head' },
                 el('span', { class: 'pill pill-danger' }, ms.activity_tool ? `Permission: ${ms.activity_tool}` : 'Permission required'),
-                el('span', { class: 'mono-meta' }, permSpec.hint),
+                permSpec.queuedCount > 0
+                  ? el('span', { class: 'pill' }, pl ? `+${permSpec.queuedCount} w kolejce` : `+${permSpec.queuedCount} queued`)
+                  : null,
+                permSpec.lastKeySent
+                  ? el(
+                      'span',
+                      { class: 'mono-meta inbox-perm-retry' },
+                      pl
+                        ? `Wysłano „${permSpec.lastKeySent}” · nadal czeka? Kliknij ponownie, jeśli terminal dalej pyta`
+                        : `Sent "${permSpec.lastKeySent}" · still waiting? Click again if terminal still asks`,
+                    )
+                  : el('span', { class: 'mono-meta' }, permSpec.hint),
               ),
               ms.activity_detail ? el('pre', { class: 'inbox-perm-cmd' }, el('code', {}, ms.activity_detail)) : null,
               quickButtons.length
                 ? el('div', { class: 'inbox-perm-actions' }, ...quickButtons)
-                : el('p', { class: 'mono-meta' }, 'Enable --enable-agent-launch on agentinkd to approve directly from Inbox.'),
+                : el(
+                    'p',
+                    { class: 'mono-meta' },
+                    isExternal
+                      ? pl
+                        ? 'Odpowiedz w zewnętrznym terminalu, w którym działa ta sesja.'
+                        : 'Answer in the external terminal where this session is running.'
+                      : 'Enable --enable-agent-launch on agentinkd to approve directly from Inbox.',
+                  ),
             )
           : null;
 

@@ -11,9 +11,9 @@ loop and follows the *Brief* below itself
 (`session` mode) or hands it whole to the actor's subagent (`subagents` mode).
 
 ## Session
-Before: `open_note researcher hard "Researcher — what"`, `move_card Researcher`,
-`bump researcher doing "researcher started"`. After the feedback:
-`move_card Architect`, `bump architect doing "researcher done: <one line>"`. Then
+Before: `open_note researcher hard "Researcher — what"`, `bump researcher doing "researcher started"`,
+`move_card Researcher`. After the feedback:
+`bump architect doing "researcher done: <one line>"`, `move_card Architect`. Then
 stop: `/compact $ID: architect next`, then `/spec $ID`.
 
 ## Brief

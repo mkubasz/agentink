@@ -1,0 +1,9 @@
+{
+  "scope": "full",
+  "model": "opus",
+  "findings": [
+    {"id": "1", "severity": "blocks", "title": "The script answers for a day that does not exist", "where": "hours.sh:4", "outcome": "fixed"},
+    {"id": "2", "severity": "should", "title": "Sunday has no hours", "where": "hours.txt:2", "outcome": "accepted_risk"},
+    {"id": "3", "severity": "should", "title": "The file is read twice", "where": "hours.sh:3", "outcome": "not_real"}
+  ]
+}

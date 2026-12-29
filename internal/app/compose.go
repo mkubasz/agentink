@@ -100,6 +100,7 @@ func (a *App) composeModules(cfg config.Config, logger *slog.Logger) {
 	a.specflowModule = specflowmodule.New(specflowmodule.Deps{
 		Bus: a.bus, Projects: a.registry, Index: a.duck,
 		Questions:         specbridge.Questions{Qs: a.questions, Store: a.specstore},
+		Ask:               a.inboxModule.Ask(),
 		Store:             a.specstore,
 		WorkflowDir:       a.profilePaths.Workflows(),
 		OnChanged:         a.notifySpecsRescanned,

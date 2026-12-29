@@ -33,6 +33,7 @@ type fakeLauncher struct {
 	enabled  bool
 	launched []domain.ScoutLaunchInput
 	sent     []string
+	sentKeys []string
 	stopped  int
 }
 
@@ -61,6 +62,12 @@ func (f *fakeLauncher) Focus(_ context.Context, _ map[string]string) (api.FocusM
 
 func (f *fakeLauncher) SendInput(_ context.Context, _ map[string]string, text string) error {
 	f.sent = append(f.sent, text)
+
+	return nil
+}
+
+func (f *fakeLauncher) SendKey(_ context.Context, _ map[string]string, key string) error {
+	f.sentKeys = append(f.sentKeys, key)
 
 	return nil
 }
@@ -263,5 +270,46 @@ func TestHandler_SendInputExpedition(t *testing.T) {
 
 	if len(launcher.sent) != 1 || launcher.sent[0] != "check benchmarks too" {
 		t.Fatalf("launcher.sent = %q, want 1 message", launcher.sent)
+	}
+}
+
+func TestSendInputExpedition_RejectsArbitraryChords(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	h, _, launcher := newTestScoutHandler(t, t.TempDir())
+
+	exp, err := h.CreateExpedition(ctx, api.CreateScoutExpeditionRequest{
+		Topic:     "Key validation",
+		Objective: "Keep Scout expedition keys bounded to base allowlist",
+	})
+	if err != nil {
+		t.Fatalf("CreateExpedition: %v", err)
+	}
+
+	if _, err := h.LaunchExpedition(ctx, exp.ID); err != nil {
+		t.Fatalf("LaunchExpedition: %v", err)
+	}
+
+	for _, bad := range []string{"ctrl+k", "alt+j", "ctrl+c", "ctrl+shift+c", "shift+tab", "ctrl+z"} {
+		if _, err := h.SendInputExpedition(ctx, exp.ID, api.SendMissionInputRequest{Key: bad}); !errors.Is(err, domain.ErrEmptyMessage) {
+			t.Fatalf("SendInputExpedition(%q) err = %v, want ErrEmptyMessage", bad, err)
+		}
+	}
+
+	if len(launcher.sentKeys) != 0 {
+		t.Fatalf("rejected chords reached launcher: %v", launcher.sentKeys)
+	}
+
+	if _, err := h.SendInputExpedition(ctx, exp.ID, api.SendMissionInputRequest{Key: "ESC"}); err != nil {
+		t.Fatalf("SendInputExpedition(ESC): %v", err)
+	}
+
+	if _, err := h.SendInputExpedition(ctx, exp.ID, api.SendMissionInputRequest{Key: "1"}); err != nil {
+		t.Fatalf("SendInputExpedition(1): %v", err)
+	}
+
+	if len(launcher.sentKeys) != 2 || launcher.sentKeys[0] != "escape" || launcher.sentKeys[1] != "1" {
+		t.Fatalf("launcher.sentKeys = %v, want [escape 1]", launcher.sentKeys)
 	}
 }

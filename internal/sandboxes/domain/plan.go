@@ -218,6 +218,12 @@ func DecidePlan(in PlanInput) (ResolvedPlan, error) {
 // resolveRequest checks the request's own limits and returns the plan's
 // target-independent part.
 func resolveRequest(in PlanInput) (ResolvedPlan, error) {
+	if in.Request.Resources != nil {
+		if err := in.Request.Resources.Validate(); err != nil {
+			return ResolvedPlan{}, err
+		}
+	}
+
 	params, err := resolveParameters(in.Template, in.Request.Parameters)
 	if err != nil {
 		return ResolvedPlan{}, err
@@ -352,6 +358,10 @@ func fit(in PlanInput, v Variant, tv TargetView, need []Capability) (Resources, 
 		return Resources{}, reject(RejectNativeTemplateOverride, "", "a native template cannot take a resource override")
 	}
 
+	if hasNegativeResources(v, tv) {
+		return Resources{}, reject(RejectResourcesAboveLimit, "", "resource values must not be negative")
+	}
+
 	res := v.Resources
 	if in.Request.Resources != nil {
 		res = res.overlay(*in.Request.Resources)
@@ -359,7 +369,7 @@ func fit(in PlanInput, v Variant, tv TargetView, need []Capability) (Resources, 
 
 	limit := tv.Target.Limits.MaxResources
 	if m := tv.Report.Constraints.MaxResources; m != nil {
-		limit = limit.overlay(*m)
+		limit = limit.narrow(*m)
 	}
 
 	if !res.within(limit) {
@@ -371,6 +381,12 @@ func fit(in PlanInput, v Variant, tv TargetView, need []Capability) (Resources, 
 	}
 
 	return res, nil
+}
+
+func hasNegativeResources(v Variant, tv TargetView) bool {
+	return v.Resources.hasNegative() ||
+		tv.Target.Limits.MaxResources.hasNegative() ||
+		(tv.Report.Constraints.MaxResources != nil && tv.Report.Constraints.MaxResources.hasNegative())
 }
 
 func targetFits(in PlanInput, v Variant, tv TargetView) (RejectCode, string) {

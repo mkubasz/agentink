@@ -161,6 +161,7 @@ func (h *Handler) publishLogged(ctx context.Context, project string, fresh domai
 
 	return h.bus.Publish(ctx, eventlog.Envelope{
 		ID:            id,
+		SchemaVersion: domain.SpecChangedSchemaVersion,
 		Type:          domain.EventSpecChanged,
 		At:            now.UTC(),
 		Project:       project,

@@ -64,7 +64,7 @@ func moduleHub(t *testing.T, folder, modules string) string {
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
 
-	base := []string{"-C", dir, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false"}
+	base := []string{"-C", dir, "-c", "maintenance.auto=false", "-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false"}
 	if out, err := exec.CommandContext(t.Context(), "git", append(base, args...)...).CombinedOutput(); err != nil { //nolint:gosec // test-only git on a temp repo
 		t.Fatalf("git %v: %v: %s", args, err, out)
 	}

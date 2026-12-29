@@ -17,6 +17,7 @@ export const DEFAULT_HUB_EVENTS = [
   'PagePublished',
   'SpecChanged',
   'SpecsRescanned',
+  'spec_checks_changed',
   'ProjectRegistered',
   'ProjectModulesSet',
   'MissionQueued',
@@ -45,6 +46,7 @@ export const DEFAULT_HUB_EVENTS = [
   'WorldSelected',
   'KnowledgeUpdated',
   'OrdersUpdated',
+  'improve_changed',
 ];
 
 /**

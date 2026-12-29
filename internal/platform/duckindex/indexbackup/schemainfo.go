@@ -32,36 +32,54 @@ func fingerprintOf(ddl string) string {
 }
 
 var (
-	expectedOnce sync.Once
+	expectedMu   sync.Mutex
 	expectedCols map[string][]api.DBColumn
-	errExpected  error
 )
 
 // expectedSchema applies the DDL to a throwaway in-memory database and reads back what DuckDB made
-// of it, so the expectation uses DuckDB's own type names and never a hand-kept list.
+// of it, so the expectation uses DuckDB's own type names and never a hand-kept list. Only a
+// successful result is cached so a transient caller cancellation never poisons subsequent calls.
 func expectedSchema(ctx context.Context) (map[string][]api.DBColumn, error) {
-	expectedOnce.Do(func() {
-		db, err := sql.Open("duckdb", "")
-		if err != nil {
-			errExpected = fmt.Errorf("indexbackup: expected schema: %w", err)
+	expectedMu.Lock()
+	if expectedCols != nil {
+		cols := expectedCols
+		expectedMu.Unlock()
 
-			return
-		}
+		return cols, nil
+	}
+	expectedMu.Unlock()
 
-		defer func() { _ = db.Close() }()
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("indexbackup: expected schema: %w", err)
+	}
 
-		db.SetMaxOpenConns(1)
+	db, err := sql.Open("duckdb", "")
+	if err != nil {
+		return nil, fmt.Errorf("indexbackup: expected schema: %w", err)
+	}
 
-		if _, err := db.ExecContext(ctx, duckindex.SchemaSQL()); err != nil {
-			errExpected = fmt.Errorf("indexbackup: expected schema: %w", err)
+	defer func() { _ = db.Close() }()
 
-			return
-		}
+	db.SetMaxOpenConns(1)
 
-		expectedCols, errExpected = readColumns(ctx, db)
-	})
+	if _, err := db.ExecContext(ctx, duckindex.SchemaSQL()); err != nil {
+		return nil, fmt.Errorf("indexbackup: expected schema: %w", err)
+	}
 
-	return expectedCols, errExpected
+	cols, err := readColumns(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+
+	expectedMu.Lock()
+	if expectedCols == nil {
+		expectedCols = cols
+	} else {
+		cols = expectedCols
+	}
+	expectedMu.Unlock()
+
+	return cols, nil
 }
 
 type querier interface {

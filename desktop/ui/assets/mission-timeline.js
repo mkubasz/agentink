@@ -86,8 +86,11 @@ export function isOwnerQuestionTool(tool) {
    for what it waits on now: a command menu, an owner question, or an agy
    subagent's command behind the root-pane banner). A profile that names no
    keys falls back to y / n text replies. */
-export function permissionQuickActions(waitKeys, activityTool, activityDetail = '') {
+export function permissionQuickActions(waitKeys, activityTool, activityDetail = '', pendingPermissions = null) {
   const keys = Array.isArray(waitKeys) ? waitKeys.filter((k) => k && k.key) : [];
+  const pending = Array.isArray(pendingPermissions) ? pendingPermissions : [];
+  const queuedCount = pending.length > 1 ? pending.length - 1 : 0;
+  const lastKeySent = pending[0]?.last_key_sent ? String(pending[0].last_key_sent) : '';
   const question = isOwnerQuestionTool(activityTool);
   if (keys.length) {
     const labels = keys.map((k) => k.label || k.key).join(' · ');
@@ -97,6 +100,8 @@ export function permissionQuickActions(waitKeys, activityTool, activityDetail = 
         : 'Agent needs permission — pick above or send custom input…',
       hint: question ? `Choice question in terminal — ${labels}` : `Permission — ${labels}`,
       detail: activityDetail || '',
+      queuedCount,
+      lastKeySent,
       buttons: keys.map((k) => ({
         label: k.label || k.key,
         payload: { key: k.key },
@@ -108,6 +113,8 @@ export function permissionQuickActions(waitKeys, activityTool, activityDetail = 
     placeholder: 'Agent needs permission — reply or click Allow / Deny…',
     hint: 'Agent asks permission — reply or use Allow / Deny',
     detail: activityDetail || '',
+    queuedCount,
+    lastKeySent,
     buttons: [
       { label: 'Allow (y)', payload: { text: 'y' }, tone: 'primary' },
       { label: 'Deny (n)', payload: { text: 'n' }, tone: 'danger' },
@@ -697,6 +704,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     activityTool: '',
     activityDetail: '',
     waitKeys: [],
+    pendingPermissions: [],
     canSend: false,
     sending: false,
     awaitingPermission: false,
@@ -726,7 +734,12 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     chatSend.disabled = modalState.sending;
     chatSend.textContent = modalState.sending ? 'Sending…' : 'Send';
     const permSpec = modalState.awaitingPermission
-      ? permissionQuickActions(modalState.waitKeys, modalState.activityTool, modalState.activityDetail)
+      ? permissionQuickActions(
+          modalState.waitKeys,
+          modalState.activityTool,
+          modalState.activityDetail,
+          modalState.pendingPermissions,
+        )
       : null;
     if (chatQuick) {
       chatQuick.hidden = !permSpec || modalState.sending;
@@ -737,6 +750,12 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
           return 'btn btn-quiet btn-xs';
         };
         const nodes = [];
+        if (permSpec.queuedCount > 0) {
+          nodes.push(el('span', { class: 'pill' }, `+${permSpec.queuedCount} queued`));
+        }
+        if (permSpec.lastKeySent) {
+          nodes.push(el('span', { class: 'mono-meta' }, `Sent "${permSpec.lastKeySent}" · click again if terminal still asks`));
+        }
         if (permSpec.detail) {
           nodes.push(el('code', { class: 'mission-perm-inline-cmd' }, permSpec.detail));
         }
@@ -828,6 +847,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     modalState.activityTool = '';
     modalState.activityDetail = '';
     modalState.waitKeys = [];
+    modalState.pendingPermissions = [];
     modalState.canSend = false;
     attachments.closePicker();
     view.detach();
@@ -845,6 +865,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
       modalState.activityTool = opts.activityTool || '';
       modalState.activityDetail = opts.activityDetail || '';
       modalState.waitKeys = Array.isArray(opts.waitKeys) ? opts.waitKeys : [];
+      modalState.pendingPermissions = Array.isArray(opts.pendingPermissions) ? opts.pendingPermissions : [];
       modalState.canSend = Boolean(opts.canSend);
       modalState.awaitingPermission = Boolean(opts.awaitingPermission);
       modalState.sending = false;

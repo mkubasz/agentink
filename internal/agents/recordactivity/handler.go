@@ -226,6 +226,9 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) (en
 		return nil
 	}
 
+	unlock := h.missions.LockState(rec.MissionID)
+	defer unlock()
+
 	view, ok := h.missions.Get(rec.MissionID)
 	if !ok {
 		return nil
@@ -249,14 +252,15 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) (en
 		}
 
 		h.publishMissionEvent(ctx, view.Project, rec.MissionID, activity.EventMissionStateChanged, activity.MissionStateChangedData{
-			MissionID:      rec.MissionID,
-			State:          next.State,
-			Tool:           next.Tool,
-			Detail:         next.Detail,
-			SubagentID:     next.SubagentID,
-			ToolCallID:     next.ToolCallID,
-			AgentSessionID: sessionID,
-			Since:          next.Since,
+			MissionID:          rec.MissionID,
+			State:              next.State,
+			Tool:               next.Tool,
+			Detail:             next.Detail,
+			SubagentID:         next.SubagentID,
+			ToolCallID:         next.ToolCallID,
+			PendingPermissions: next.PendingPermissions,
+			AgentSessionID:     sessionID,
+			Since:              next.Since,
 		})
 	}
 

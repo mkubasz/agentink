@@ -9,6 +9,7 @@ uv := env("UV", "uv")
 scout_lab := "sandboxes/templates/analytics/scout-lab"
 version := `git describe --tags --always --dirty 2>/dev/null || echo dev`
 ldflags := "-X main.Version=" + version
+improve_hub := "http://" + env("AGENTINK_HTTP", "127.0.0.1:11975")
 
 # List the recipes.
 default:
@@ -166,7 +167,8 @@ test:
 
 # Native Node ESM unit tests for desktop/ui/assets/core (zero node_modules).
 web-test:
-    @if command -v node >/dev/null 2>&1; then node --test desktop/ui/tests/*.test.mjs; else echo "node not installed; skipping web-test"; fi
+    @command -v node >/dev/null 2>&1 || { echo "web-test: node: not found" >&2; exit 127; }
+    @node --test desktop/ui/tests/*.test.mjs
 
 # Syntax check all embedded browser JS modules (and run biome check when installed).
 web-check:
@@ -340,7 +342,21 @@ shell-crosscheck:
     fi
     echo "shell-crosscheck: ok (darwin, windows)"
 
-gate: test lint provenance shell-crosscheck
+# The spec flow's shell functions over a stand-in vault and a stand-in agentink-cli, in both shells at once.
+flow-test:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+    T=.agents/skills/spec-flow/scripts/flow.test.sh; RC=0
+    bash "$T" >"$TMP/bash" 2>&1 & B=$!
+    zsh "$T" >"$TMP/zsh" 2>&1 & Z=$!
+    wait "$B" || { RC=1; echo "flow-test: red in bash" >&2; grep -v '^ok ' "$TMP/bash" >&2; }
+    wait "$Z" || { RC=1; echo "flow-test: red in zsh" >&2; grep -v '^ok ' "$TMP/zsh" >&2; }
+    [ "$RC" != 0 ] || echo "flow-test: $(grep -c '^ok ' "$TMP/bash") checks in bash, $(grep -c '^ok ' "$TMP/zsh") in zsh"
+    exit "$RC"
+
+# Before every commit: test, lint, provenance, shell-crosscheck, the spec flow's shell functions.
+gate: test lint provenance shell-crosscheck flow-test
 
 # Generate internal/platform/hostpb from contracts/host.proto (ADR 0022). The plugins
 # are pinned by `tool` in go.mod; protoc is not, so any other version is refused.
@@ -362,12 +378,13 @@ proto:
 test-one package name:
     #!/usr/bin/env bash
     set -euo pipefail
-    [ -n "$({{go}} test {{package}} -list '^{{name}}$' | grep -x '{{name}}')" ] || { echo "test-one: no test {{name}} in {{package}}" >&2; exit 1; }
+    tests=$({{go}} test {{package}} -list '^{{name}}$') || { echo "$tests" >&2; exit 1; }
+    grep -qx '{{name}}' <<<"$tests" || { echo "test-one: no test {{name}} in {{package}}" >&2; exit 1; }
     {{go}} test {{package}} -run '^{{name}}$' -count=1 -v
 
 # The whole loop with the real slices so far and stand-ins for the rest (spec 1.7).
 e2e: build
-    {{go}} test ./e2e/ -count=1 -tags e2e -run TestE2E
+    {{go}} test ./e2e/ -count=1 -tags e2e -v -run TestE2E 2>&1 | tee "${TMPDIR:-/tmp}/agentink-e2e.log" | grep -E '^ *--- |_test\.go:[0-9]+:|^(ok|FAIL|panic)'
 
 # Sync the worker's Python environment.
 worker:
@@ -677,25 +694,6 @@ flow-ink-e2e: build
     [ "$AFTER" = "$BEFORE" ] || { echo "flow-ink-e2e: the copier wrote for an origin-flow event:" >&2; cat "$TMP/copier.log" >&2; exit 1; }
     echo "flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh"
 
-# Run free `go test ./internal/app/... -run '^TestOrders'` first; never run in `just gate` or `just e2e`.
-# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live agentinkd on 127.0.0.1:11975).
-smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if ! curl -fsS --max-time 3 "{{url}}/healthz/live" >/dev/null 2>&1; then
-      echo "smoke-orders-live: no running agentinkd reachable at {{url}}" >&2
-      echo "Start agentinkd first, for example:" >&2
-      echo "  ./.bin/daemon/agentinkd --http-listen 127.0.0.1:11975" >&2
-      echo "Ensure starter orders exist (open Orders in the panel or POST {{url}}/v1/orders/import with {\"orders\":[],\"seed_defaults\":true}), then re-run:" >&2
-      echo "  just smoke-orders-live" >&2
-      exit 1
-    fi
-    echo "smoke-orders-live: invoking POST {{url}}/v1/orders/{{order_id}}/run (mode=ai)"
-    curl -fsS --max-time 120 -X POST \
-      -H "Content-Type: application/json" \
-      -d '{"mode":"ai"}' \
-      "{{url}}/v1/orders/{{order_id}}/run" | python3 -m json.tool
-
 # Start an isolated offline agentinkd for deterministic browser QA (no host CLI probing, no WebDAV/Obsidian/Rex/Typst).
 qa-agentinkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
     mkdir -p "{{data}}"
@@ -708,6 +706,55 @@ qa-agentinkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
       --obsidian-backup off \
       --rex-bin off \
       --steward-offline
+
+# Start an isolated offline agentinkd with a spec whose rows are confirmed, failed, stale and not run, for browser QA of the checks.
+qa-checks port="18093": build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    unset AGENTINK_MISSION_ID AGENTINK_PROJECT AGENTINK_SOCKET AGENTINK_DATA
+    dir=$(mktemp -d /private/tmp/ink-qa.XXXXXX)
+    shop="$dir/shop"
+    ink=("$PWD/.bin/cli/agentink-cli" --socket "$dir/s")
+    cp -R e2e/testdata/evidence "$shop"
+    git -C "$shop" init -q -b main
+    git -C "$shop" add .
+    git -C "$shop" -c user.name=qa -c user.email=qa@example.com -c commit.gpgsign=false -c maintenance.auto=false commit -qm "a shop"
+    ./.bin/daemon/agentinkd --data "$dir/data" --socket "$dir/s" --http-listen "127.0.0.1:{{port}}" \
+      --webdav-listen off --render off --obsidian-backup off --rex-bin off --steward-offline \
+      >"$dir/agentinkd.log" 2>&1 &
+    hub=$!
+    trap 'kill "$hub" 2>/dev/null || true; wait "$hub" 2>/dev/null || true; rm -rf "$dir"' EXIT
+    for _ in $(seq 100); do "${ink[@]}" status >/dev/null 2>&1 && break; sleep 0.1; done
+    "${ink[@]}" project add "$shop" --slug shop
+    cd "$shop"
+    "${ink[@]}" spec move SHP-21 Developer
+    "${ink[@]}" check run SHP-21 G3
+    echo "Sunday is not decided" >> hours.txt
+    "${ink[@]}" check run SHP-21 G1 G2 || true
+    for n in 1 2; do "${ink[@]}" check review SHP-19 --round "$n" --findings "reviews/round-$n.json"; done
+    echo "- $(date '+%Y-%m-%d %H:%M') — gate red: G2, G3" >> docs/specs/SHP-19-door-that-opens.md
+    echo "SHP-21 is at http://127.0.0.1:{{port}}/ ; its code is $shop/hours.txt ; Ctrl-C ends and removes it"
+    wait "$hub"
+
+# Start an isolated agentinkd with stand-ins for claude and pi, for browser QA of the improvement runs. No model is called.
+qa-improve port="18093": build
+    STANDIN_SECONDS=2 e2e/improve_stand_ins.sh "{{port}}"
+
+# Free: the same two runs as smoke-improve-live with stand-ins for the models; when spec is given, also prints what would be sent from your own hub.
+smoke-improve-rehearsal spec="" hub=improve_hub: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "=== with stand-ins, in an isolated hub"
+    e2e/improve_stand_ins.sh 18094 python3 e2e/improve_smoke.py --hub http://127.0.0.1:18094 --project shop --spec SHP-22 --send --yes
+    if [ -n "{{spec}}" ]; then
+      echo && echo "=== what smoke-improve-live would send"
+      python3 e2e/improve_smoke.py --hub "{{hub}}" --project agentink --spec "{{spec}}"
+    fi
+
+# Owner-started, paid: improves an open spec with the strategy from Settings, then checks the judge on the decisions kept from it. Accepts nothing.
+smoke-improve-live spec hub=improve_hub:
+    mkdir -p ".data/qa/{{spec}}"
+    python3 -u e2e/improve_smoke.py --hub "{{hub}}" --project agentink --spec "{{spec}}" --send 2>&1 | tee ".data/qa/{{spec}}/smoke-improve-live-$(date +%Y%m%d-%H%M%S).txt"
 
 
 # --- Kubernetes: k3d / k3s / k8s (ADR 0027, deploy/k8s/README.md) ---
@@ -865,6 +912,15 @@ mobile-android-reverse port:
 
 # Run KMP :core unit tests (Android host JVM; macOS native too when run on a Mac).
 mobile-shared-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    standin=""
+    cleanup() { [ -n "$standin" ] && rm -rf "$standin"; }
+    trap cleanup EXIT
+    if [ "$(uname -s)" = "Darwin" ] && ! xcodebuild -version >/dev/null 2>&1; then
+        standin="$(mktemp -d /private/tmp/agentink-xcode.XXXXXX)"
+        export DEVELOPER_DIR="$(mobile/xcode-stand-in.sh "$standin")"
+    fi
     mobile/scripts/android-dev.sh shared-test
 
 # Run Android unit tests across all modules and assemble the debug APK.

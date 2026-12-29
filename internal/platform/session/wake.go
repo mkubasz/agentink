@@ -1,10 +1,13 @@
 package session
 
 import (
+	"errors"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
+
+const maxWakeRetries = 10
 
 // Wake is the doorbell: a domain event of the profile may have been written, so the feed must
 // look. It never blocks and never queues an event: the profiles that rang are remembered in a
@@ -27,18 +30,23 @@ func (h *Hub) Wake(scope tenancy.Scope) {
 }
 
 // ringLoop answers the doorbell: for each profile that rang it opens the runtime (which catches
-// up on open) and runs one pass. A failed pass is tried again after RetryAfter; nothing is lost
-// meanwhile, because the cursor did not move past what was not announced.
+// up on open) and runs one pass. Permanent failures (deleted/unknown profile, invalid scope,
+// closed registry) are dropped immediately; transient failures are retried up to maxWakeRetries
+// times after RetryAfter. Nothing is lost meanwhile, because the cursor did not move past what
+// was not announced.
 func (h *Hub) ringLoop() {
 	defer close(h.loopDone)
 
 	var retry <-chan time.Time
+
+	failures := map[tenancy.Scope]int{}
 
 	for {
 		select {
 		case <-h.ctx.Done():
 			return
 		case <-h.bell:
+			clear(failures)
 		case <-retry:
 			retry = nil
 		}
@@ -46,21 +54,45 @@ func (h *Hub) ringLoop() {
 		failed := false
 
 		for _, scope := range h.takePending() {
-			if err := h.wakeScope(scope); err != nil {
-				h.cfg.Logger.Warn("session feed: pass failed, it will be retried", "profile", scope.Profile, "err", err)
+			err := h.wakeScope(scope)
+			if err == nil {
+				delete(failures, scope)
 
-				h.mu.Lock()
-				h.pending[scope] = struct{}{}
-				h.mu.Unlock()
-
-				failed = true
+				continue
 			}
+
+			if isPermanentWakeError(err) {
+				delete(failures, scope)
+				h.cfg.Logger.Warn("session feed: dropping wake for unavailable profile", "profile", scope.Profile, "err", err)
+
+				continue
+			}
+
+			failures[scope]++
+			if failures[scope] >= maxWakeRetries {
+				delete(failures, scope)
+				h.cfg.Logger.Warn("session feed: giving up after repeated failures until next wake", "profile", scope.Profile, "attempts", maxWakeRetries, "err", err)
+
+				continue
+			}
+
+			h.cfg.Logger.Warn("session feed: pass failed, it will be retried", "profile", scope.Profile, "err", err)
+
+			h.mu.Lock()
+			h.pending[scope] = struct{}{}
+			h.mu.Unlock()
+
+			failed = true
 		}
 
 		if failed && h.ctx.Err() == nil {
 			retry = time.After(orDefault(h.cfg.RetryAfter, 2*time.Second))
 		}
 	}
+}
+
+func isPermanentWakeError(err error) bool {
+	return errors.Is(err, ErrNoProfile) || errors.Is(err, tenancy.ErrInvalidScope) || errors.Is(err, tenancy.ErrRegistryClosed)
 }
 
 func (h *Hub) takePending() []tenancy.Scope {

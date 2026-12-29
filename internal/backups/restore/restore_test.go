@@ -658,3 +658,40 @@ func TestApply_NothingStagedRemovesAnUnfinishedStagingArea(t *testing.T) {
 		t.Fatal("the unfinished staging area was kept")
 	}
 }
+
+func TestRestore_RollbackRemovesNewlyCreatedProfileDirectory(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	set := r.backup(t)
+
+	// Delete profile b before staging the whole-instance restore so profile b is newly created by Apply.
+	profB, err := layout.NewProfile(r.data, tenancy.Scope{User: owner, Profile: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.RemoveAll(profB.Dir()); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.stage.Stage(context.Background(), cmd(set, domain.WholeInstance())); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fail right after profile b (which did not exist before Apply) is swapped in.
+	rep, err := restore.Apply(r.data, restore.Options{Hook: func(s string) error {
+		if s == "swapped:users/owner/profiles/b" {
+			return restore.ErrInjected
+		}
+
+		return nil
+	}})
+	if err == nil || rep.Applied || !rep.RolledBack {
+		t.Fatalf("%+v %v", rep, err)
+	}
+
+	if _, err := os.Stat(profB.Dir()); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("newly created profile dir %s survived rollback (err=%v)", profB.Dir(), err)
+	}
+}

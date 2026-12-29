@@ -701,6 +701,7 @@ test('kanban-plans controller: collapsed dock renders without inline style on un
     assert.equal(apiCalls.length, 1);
     assert.equal(apiCalls[0].url, '/v1/projects/agentink/specs/INK-12/move');
     assert.equal(apiCalls[0].opts.headers['Content-Type'], 'application/json');
+    assert.equal(apiCalls[0].opts.timeoutMs, 30_000, 'the hub may look at the checkout for longer than the default allows');
 
     // Collapse the Developer column containing INK-12, and switch to List layout
     const collapseDevBtn = els.board.querySelector('.kanban-col[data-stage-id="Developer"] .col-collapse-btn');
@@ -726,6 +727,47 @@ test('kanban-plans controller: collapsed dock renders without inline style on un
     // Show all button expands remaining collapsed columns and hides the dock
     doc.getElementById('kanban-dock-unhide-all')?.click();
     assert.equal(els.dock.hidden, true, '#kanban-dock-unhide-all must expand all collapsed columns and hide dock');
+  });
+});
+
+test('kanban: a card the hub does not let through says which rows are missing', async () => {
+  await withFakeDOM('en', async (doc) => {
+    installPanelSkeleton(doc);
+    const banners = [];
+    const spec = { project: 'shop', id: 'INK-7', title: 'A shop', column: 'Developer', step: 'developer', status: 'doing', spec_hash: 'h' };
+    const ctrl = createKanbanPlansViews({
+      state: { projects: [], plans: [], specs: [spec], worldSpecs: [spec], worldPendingInbox: [], missions: [], includeArchived: false },
+      el: h,
+      DEFAULT_WORKFLOW,
+      apiFetch: async () => {
+        // CheckRefusal in internal/platform/api/types.go
+        const body = {
+          error: 'INK-7 -> QA needs 2 more results', guard: 'require_current_checks',
+          missing: [{ row: 'gate', state: 'stale', last: 'confirmed', changed_files: ['app.txt'] }, { row: 'G1', state: 'not run' }],
+          fix: ['ink check run INK-7 --all'],
+        };
+        throw Object.assign(new Error(body.error), { status: 409, body });
+      },
+      showBanner: (...said) => banners.push(said),
+      clearBannerIfKind: () => {},
+      refreshAll: async () => {},
+      workflowForProject: () => DEFAULT_WORKFLOW,
+      findWorkflowStage,
+      workflowStagesForSpecs,
+      groupItems,
+      visibleSpecTags,
+      renderInlineMarkdown: (t) => [String(t ?? '')],
+      openSpecDialog: () => {},
+      openQuestionDialog: () => {},
+    });
+    ctrl.bindBoardControls();
+    ctrl.renderKanban();
+    const qa = doc.getElementById('kanban-collapsed-dock').querySelectorAll('.dock-col-pill').find((p) => p.dataset.stageId === 'QA');
+    qa.dispatchEvent({ type: 'drop', dataTransfer: { getData: () => JSON.stringify(spec) } });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(banners.length, 1);
+    assert.equal(banners[0][1], 'error');
+    assert.match(banners[0][0], /needs 2 more results.*gate: stale, last: confirmed, changed since: app\.txt; G1: not run/);
   });
 });
 

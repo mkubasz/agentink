@@ -112,11 +112,15 @@ worth a compact, and at `light` that is nowhere:
 | `high` | six: one per actor, then close |
 
 Inside a run the next actor starts when the one before has written its feedback,
-moved the card and bumped; the notes are still each actor's own. At `high`, a
+bumped and moved the card; the notes are still each actor's own. At `high`, a
 green QA pass in `session` mode may proceed straight to `/spec-close` in the
 same run (like `medium`) instead of forcing a sixth compact stop; for
 single-owner local-only repos without shared rollout, prefer `medium` unless
-the owner asks for `high` or a multi-round critic pass is needed. In `subagents`
+the owner asks for `high` or a multi-round critic pass is needed. That preference
+ends where the analyst already counts a plan at the `medium` cap with tripwires
+firing: raise it there, because any answer can add the ninth task (INK-27 answered
+tripwires 1, 5, 6 and 8 yes with eight tasks, stayed `medium` by this sentence, and
+went to `high` through Q8 an hour later). In `subagents`
 mode there are no compact stops at any level, and the level decides which agents
 exist: at `light` a planner and a developer, with the gate and the close in the
 manager's session.

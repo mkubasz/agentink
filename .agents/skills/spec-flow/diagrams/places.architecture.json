@@ -217,7 +217,7 @@
       "id": "session-board",
       "from": "session",
       "to": "board",
-      "label": "move_card, bump",
+      "label": "bump, move_card",
       "variant": "dashed",
       "fromSide": "bottom",
       "toSide": "bottom",

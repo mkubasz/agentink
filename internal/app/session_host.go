@@ -78,10 +78,12 @@ func (h *HostRuntime) sessionFeed(scope tenancy.Scope) session.FeedSource {
 	return nil
 }
 
-// holdProfile is the hub's Hold: the scope's runtime, kept open until release. A profile that does
-// not exist (or is archived) is session.ErrNoProfile, and nothing is created for it.
+// holdProfile is the hub's Hold: the scope's runtime, kept open until release. Uses
+// AcquirePassive so closing an already-idle channel does not refresh lastUsed and allows
+// CloseIdle to reap the profile in the same sweep pass. A profile that does not exist (or
+// is archived) is session.ErrNoProfile, and nothing is created for it.
 func (h *HostRuntime) holdProfile(ctx context.Context, scope tenancy.Scope) (func(), error) {
-	_, release, err := h.runtimes.Acquire(ctx, scope)
+	_, release, err := h.runtimes.AcquirePassive(ctx, scope)
 
 	switch {
 	case err == nil:

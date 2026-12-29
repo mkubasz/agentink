@@ -1,0 +1,9 @@
+{
+  "spec_id": "INK-70",
+  "row": "G4",
+  "identity": "sha256:row-id-1",
+  "question_id": "01JTESTQUESTION00000000001",
+  "why": "staging host is offline",
+  "state": "not run",
+  "fingerprint": "0123456789abcdef0123456789abcdef01234567"
+}

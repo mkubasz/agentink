@@ -37,27 +37,33 @@ func TestModule_RegistersTheReadRoutes(t *testing.T) {
 		{http.MethodGet, "/v1/workflows"},
 		{http.MethodGet, "/v1/workflow-presets"},
 		{http.MethodGet, "/v1/projects/x/workflow"},
-		{http.MethodPost, "/v1/workflows/transform-prompt"},
 		{http.MethodGet, "/v1/specs"},
 		{http.MethodGet, "/v1/projects/x/specs/y"},
-		{http.MethodPost, "/v1/projects/x/specs/y/move"},
-		{http.MethodPost, "/v1/projects/x/specs/y/log"},
-		{http.MethodPost, "/v1/projects/x/specs/y/level"},
-		{http.MethodPost, "/v1/projects/x/specs"},
+		{http.MethodGet, "/v1/projects/x/specs/y/checks"},
+		{http.MethodGet, "/v1/projects/x/specs/y/review-report"},
 		{http.MethodGet, "/v1/plans"},
-		{http.MethodPost, "/v1/workspace/refresh"},
 	} {
 		if !registered(mux, tc.method, tc.path) {
 			t.Errorf("%s %s is not registered", tc.method, tc.path)
 		}
 	}
 
-	if registered(mux, http.MethodPut, "/v1/workflow-presets/p") {
-		t.Error("a write must not be a shared route")
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPut, "/v1/workflow-presets/p"},
+		{http.MethodPost, "/v1/workflows/transform-prompt"},
+		{http.MethodPost, "/v1/projects/x/specs"},
+		{http.MethodPost, "/v1/projects/x/specs/y/move"},
+		{http.MethodPost, "/v1/projects/x/specs/y/checks/G1/results"},
+		{http.MethodPost, "/v1/projects/x/specs/y/checks/G1/pass"},
+		{http.MethodPost, "/v1/workspace/refresh"},
+	} {
+		if registered(mux, tc.method, tc.path) {
+			t.Errorf("%s %s must not be an unguarded shared route", tc.method, tc.path)
+		}
 	}
 }
 
-func TestModule_WritesAreOnBothSurfacesAndGuardedOnTheWebOne(t *testing.T) {
+func TestModule_WritesAreGuardedOnWebAndPassIsWebOnly(t *testing.T) {
 	t.Parallel()
 
 	m := newModule(t)
@@ -73,32 +79,53 @@ func TestModule_WritesAreOnBothSurfacesAndGuardedOnTheWebOne(t *testing.T) {
 		return next
 	})
 
-	if guarded != 6 {
-		t.Errorf("guard wrapped %d handlers, want 6", guarded)
+	if guarded != 18 {
+		t.Errorf("guard wrapped %d handlers, want 18", guarded)
+	}
+
+	sharedWrites := []struct{ method, path string }{
+		{http.MethodPut, "/v1/workflow-presets/p"},
+		{http.MethodDelete, "/v1/workflow-presets/p"},
+		{http.MethodPut, "/v1/projects/x/workflow"},
+		{http.MethodPost, "/v1/projects/x/workflow/sync-skills"},
+		{http.MethodPost, "/v1/workflows/transform-prompt"},
+		{http.MethodPost, "/v1/projects/x/specs"},
+		{http.MethodPost, "/v1/projects/x/specs/y/move"},
+		{http.MethodPost, "/v1/projects/x/specs/y/log"},
+		{http.MethodPost, "/v1/projects/x/specs/y/level"},
+		{http.MethodPost, "/v1/projects/x/specs/y/checks/G1/results"},
+		{http.MethodPost, "/v1/projects/x/specs/y/checks/G1/waiver"},
+		{http.MethodPost, "/v1/projects/x/specs/y/checks/plan"},
+		{http.MethodPost, "/v1/projects/x/specs/y/checks/ready"},
+		{http.MethodPost, "/v1/projects/x/specs/y/review-rounds"},
+		{http.MethodPost, "/v1/projects/x/plans"},
+		{http.MethodPatch, "/v1/projects/x/plans/p"},
+		{http.MethodPost, "/v1/workspace/refresh"},
 	}
 
 	for _, mux := range []*http.ServeMux{socket, web} {
-		for _, tc := range []struct{ method, path string }{
-			{http.MethodPut, "/v1/workflow-presets/p"},
-			{http.MethodDelete, "/v1/workflow-presets/p"},
-			{http.MethodPut, "/v1/projects/x/workflow"},
-			{http.MethodPost, "/v1/projects/x/workflow/sync-skills"},
-			{http.MethodPost, "/v1/projects/x/plans"},
-			{http.MethodPatch, "/v1/projects/x/plans/p"},
-		} {
+		for _, tc := range sharedWrites {
 			if !registered(mux, tc.method, tc.path) {
 				t.Errorf("%s %s is not registered", tc.method, tc.path)
 			}
 		}
 	}
+
+	if registered(socket, http.MethodPost, "/v1/projects/x/specs/y/checks/G1/pass") {
+		t.Error("owner-only pass route must not be registered on the agent socket")
+	}
+
+	if !registered(web, http.MethodPost, "/v1/projects/x/specs/y/checks/G1/pass") {
+		t.Error("owner-only pass route must be registered on the web surface")
+	}
 }
 
-func TestModule_OwnsTheScannerAndLibrary(t *testing.T) {
+func TestModule_OwnsScannerLibraryChecksAndEditSpec(t *testing.T) {
 	t.Parallel()
 
 	m := newModule(t)
-	if m.Scanner() == nil || m.Library() == nil || m.Store() == nil {
-		t.Fatal("scanner, library and store must exist")
+	if m.Scanner() == nil || m.Library() == nil || m.Store() == nil || m.Checks() == nil || m.EditSpec() == nil {
+		t.Fatal("scanner, library, store, checks and editSpec must exist")
 	}
 }
 

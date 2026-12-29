@@ -49,14 +49,24 @@ func (h *Hub) Close() {
 }
 
 // Start runs the hub binary with a private profile under home and returns once it announced its
-// shell socket, the process ended, or the startup timeout passed.
-func Start(plat platform.Platform, binary, home string) (*Hub, error) {
+// shell socket, the process ended, or the startup timeout passed. When preview is true, the hub
+// starts with --steward-offline so disposable preview runs never call models (ADR 0076).
+func Start(plat platform.Platform, binary, home string, preview bool) (*Hub, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, binary, //nolint:gosec // binary is the hub next to the shell executable, never user input
+
+	const off = "off"
+
+	args := []string{
 		"--data", filepath.Join(home, "data"),
-		"--socket", filepath.Join(home, "hub.sock"), "--http-listen", "off", "--web-socket", filepath.Join(home, "web.sock"),
-		"--webdav-listen", "off", "--obsidian-backup", "off", "--rex-bin", "off",
-		"--render", "off", "--enable-agent-launch=false", "--steward-offline")
+		"--socket", filepath.Join(home, "hub.sock"), "--http-listen", off, "--web-socket", filepath.Join(home, "web.sock"),
+		"--webdav-listen", off, "--obsidian-backup", off, "--rex-bin", off,
+		"--render", off, "--enable-agent-launch=false",
+	}
+	if preview {
+		args = append(args, "--steward-offline")
+	}
+
+	cmd := exec.CommandContext(ctx, binary, args...) //nolint:gosec // binary is the hub next to the shell executable, never user input
 	cmd.Dir = home
 	cmd.Env = childEnv(home)
 	cmd.Stderr = os.Stderr

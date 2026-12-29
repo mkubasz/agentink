@@ -217,6 +217,60 @@ func TestDecidePlan_PinnedTargetAndStableOrder(t *testing.T) {
 	}
 }
 
+func TestDecidePlan_ReportCannotWidenOperatorMaxResources(t *testing.T) {
+	t.Parallel()
+
+	in := planInput()
+	in.Template.Variants = in.Template.Variants[1:] // inline variant with 1000m CPU
+	in.Targets[0].Target.Limits.MaxResources = domain.Resources{CPUMillicores: 2000}
+	in.Targets[0].Report.Constraints.MaxResources = &domain.Resources{CPUMillicores: 8000}
+	in.Request.Resources = &domain.Resources{CPUMillicores: 4000}
+
+	p, err := domain.DecidePlan(in)
+	if !errors.Is(err, domain.ErrNoMatchingVariant) {
+		t.Fatalf("report widened operator limit: err=%v plan=%+v", err, p)
+	}
+
+	if !rejectedWith(p.Rejected, "fake-inline", domain.RejectResourcesAboveLimit) {
+		t.Fatalf("rejected = %+v, want %s", p.Rejected, domain.RejectResourcesAboveLimit)
+	}
+
+	// Report MAY narrow below operator limit.
+	in.Targets[0].Report.Constraints.MaxResources = &domain.Resources{CPUMillicores: 1500}
+	in.Request.Resources = &domain.Resources{CPUMillicores: 1800}
+
+	p, err = domain.DecidePlan(in)
+	if !errors.Is(err, domain.ErrNoMatchingVariant) || !rejectedWith(p.Rejected, "fake-inline", domain.RejectResourcesAboveLimit) {
+		t.Fatalf("report narrowing failed: err=%v rejected=%+v", err, p.Rejected)
+	}
+}
+
+func TestDecidePlan_RejectsNegativeResources(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]domain.Resources{
+		"cpu":    {CPUMillicores: -1},
+		"memory": {MemoryBytes: -1024},
+		"disk":   {DiskBytes: -1024},
+		"gpu":    {GPUCount: -1},
+	}
+
+	for name, res := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			in := planInput()
+			in.Template.Variants = in.Template.Variants[1:]
+			r := res
+			in.Request.Resources = &r
+
+			if _, err := domain.DecidePlan(in); !errors.Is(err, domain.ErrInvalid) {
+				t.Fatalf("negative %s err = %v, want ErrInvalid", name, err)
+			}
+		})
+	}
+}
+
 func rejectedWith(rs []domain.RejectedVariant, variant string, code domain.RejectCode) bool {
 	for _, r := range rs {
 		if r.VariantID == variant && r.Code == code {

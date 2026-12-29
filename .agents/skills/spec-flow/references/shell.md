@@ -31,7 +31,7 @@ below). Then the functions:
 | `section_line <note> <Section> <text>` | appends `- <date> — <text>` at the end of one section, the date from the clock when it is written | — |
 | `note_log <note> <line>` | appends a dated line to the note's `## Log` | — |
 | `move_card <Column> [x]` | the card under that column, blank runs squeezed; nothing on a host | — |
-| `bump <step> <status> <line>` | the spec's and the index's frontmatter, a log line in both, *Where it stands* in the summary; through `agentink-cli spec move` when the hub knows the project. On a host step `done` is refused | — |
+| `bump <step> <status> <line>` | the spec's and the index's frontmatter, a log line in both, *Where it stands* in the summary; through `agentink-cli spec move` when the hub knows the project. Into Developer, QA and Done of a project that guards its moves it asks first and writes nothing on a no (*Guarded moves*). Always before `move_card`. On a host step `done` is refused | — |
 | `register_spec` | `agentink-cli spec new <spec file>`, so the hub reads a new spec at once; nothing on a host | — |
 | `spec_new_title <title> [mode] [level]` | on a host only: `agentink-cli spec new --title`, the hub numbers the spec and the daemon writes it into this worktree's specs directory; the printed `path` must be there with the printed id, and in this worktree's `SPEC_ROOT` (compared with `pwd -P`; the clone's is refused, naming it), and the file `resolve_spec` would take (`spec_find`), then `resolve_spec` on it; a refusal sets no variable and opens no folder; exit 3 opens nothing, and a retry with the same title returns the same spec | `ID SPEC` and `resolve_spec`'s |
 | `host_where` | runs at sourcing: `agentink-cli host where` → `folder` at 0 (its clock, `NOW` and `TODAY`, in the hub's `zone`), `stopped` at any other exit (3, or 142 when the alarm cut it) that printed a `host:` line, or at 0 with no `notes_dir`; `vault` otherwise; returns 3 when stopped | `FLOW_MODE HOST_*` |
@@ -91,6 +91,29 @@ below). Then the functions:
   file and `mv`.
 - `bump` rewrites the spec's frontmatter with `awk` and only there: a spec quotes
   YAML often enough that a `sed` over the whole file would rewrite an example.
+
+## Guarded moves (INK-2)
+
+A project whose `.agentink/workflow.json` names `require_accepted_plan` or
+`require_current_checks` lets a spec into Developer, QA and Done only on evidence:
+
+- `bump developer|qa|done` first runs `agentink-cli check ready <ID> --for <step> --status
+  <status>` in the checkout that holds the spec, with 15 s for an answer. **0** goes on.
+  Anything else stops it before the spec, the index and the summary are written, with
+  agentink-cli's own words: what is missing and, after `Fix:`, the command that brings it.
+  1 is a no, 3 a silent hub, 4 a waiver the owner has not answered; an `agentink-cli` with no
+  `check`, or none, says `Fix: just build`.
+- So `bump` comes before `move_card`, before `reopen` and before anything is deleted.
+- Going back, staying and waiting (`developer` from QA, `qa blocked`) are free where the
+  settings say so; agentink-cli sees that in the checkout and needs no hub for it.
+- What it asks for: into Developer a plan with no gap (`agentink-cli check plan <ID>` lists
+  them); into QA every task ticked and the gate command green on this code
+  (`agentink-cli check run <ID> gate`); into Done every row confirmed or waived
+  (`agentink-cli check status <ID>`), and at the close's last bump the same rows again.
+- A result belongs to the code it ran on: a later edit makes it stale, except under the
+  folders the settings leave out.
+- With no guard named nothing is asked and nothing changes. On a host nothing is asked
+  either, and `bump` says so.
 
 ## On a host (folder mode, INK-19)
 

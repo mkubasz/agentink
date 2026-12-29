@@ -68,7 +68,9 @@ func TestRestoreQueue_GoesOnInItsOrder(t *testing.T) {
 	third := f.launch(t, "", api.LaunchMissionRequest{})
 
 	f.restart(t, nil)
-	waitForLife(t, f.rt, 1)
+	awaitView(t, f, first.MissionID, "past the wait for Rex", func(m api.MissionView) bool {
+		return m.WaitsFor == nil || m.WaitsFor.Reason != mission.WaitsForRuntime
+	})
 
 	assertRunning(t, "the one that ran", f.view(t, runs.MissionID))
 	assertWaits(t, "first", f.view(t, first.MissionID), mission.WaitsForSlots, "")

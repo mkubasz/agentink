@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -189,6 +190,49 @@ func TestProjectWorkflowBundleRoundTrip(t *testing.T) {
 	}
 }
 
+// The checks block outlives a save in the Workflow Studio, and one that a guard
+// cannot work with is refused.
+func TestWorkflowChecks_SavedAndValidated(t *testing.T) {
+	t.Parallel()
+
+	stages := []api.StageDefinition{
+		{ID: "start", Label: "Start", AllowedStatuses: []string{"doing"}},
+		{ID: "end", Label: "End", AllowedStatuses: []string{statusDone}, Terminal: true},
+	}
+
+	last := stages[1].ID
+	flow := func(checks *api.WorkflowChecks, guards ...string) api.WorkflowDefinition {
+		return api.WorkflowDefinition{
+			ID: testStudioFlowID, Label: testStudioFlowID, Stages: stages, Checks: checks,
+			Transitions: []api.TransitionRule{{From: "*", To: last, Guards: guards}},
+		}
+	}
+
+	want := &api.WorkflowChecks{GateCommand: "just gate", Ignore: []string{"docs/"}, OwnerPlaces: []string{"paid"}, Exempt: []string{"INK-9"}}
+	repo := t.TempDir()
+
+	if _, _, _, err := SaveProjectWorkflow(repo, flow(want, GuardCurrentChecks), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _, err := LoadDefinition(repo); err != nil || !reflect.DeepEqual(got.Checks, want) {
+		t.Fatalf("checks: %+v, %v", got.Checks, err)
+	}
+
+	for name, wf := range map[string]api.WorkflowDefinition{
+		"no verification":     flow(nil, GuardCurrentChecks),
+		"both guards":         flow(want, GuardAcceptedPlan, GuardCurrentChecks),
+		"an unknown guard":    flow(want, "require_luck"),
+		"a path outside":      flow(&api.WorkflowChecks{Ignore: []string{"../docs/"}}),
+		"the whole checkout":  flow(&api.WorkflowChecks{Ignore: []string{"./"}}),
+		"a pattern as a path": flow(&api.WorkflowChecks{Ignore: []string{"docs/*.md"}}),
+	} {
+		if _, _, _, err := SaveProjectWorkflow(t.TempDir(), wf, ""); !errors.Is(err, ErrInvalidWorkflow) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestBuildTransformPromptTargetsAgents(t *testing.T) {
 	t.Parallel()
 
@@ -204,5 +248,55 @@ func TestBuildTransformPromptTargetsAgents(t *testing.T) {
 
 	if !strings.Contains(resp.Prompt, "Design, Build, Release") {
 		t.Fatalf("expected user notes embedded in prompt")
+	}
+}
+
+// Only a spec with status done is over, and to stay so asks for nothing.
+func TestCrossingOf_WasDone(t *testing.T) {
+	t.Parallel()
+
+	const dropped = "dropped"
+
+	wf := defaultSpecFlowWorkflow()
+	wf.Stages = append(wf.Stages, api.StageDefinition{ID: dropped, Label: "Dropped", AllowedStatuses: []string{statusDone}, Terminal: true})
+	wf.Transitions = []api.TransitionRule{
+		{From: "*", To: stageDeveloper, Guards: []string{GuardCurrentChecks}},
+		{From: "*", To: stageDone, Guards: []string{GuardCurrentChecks}},
+	}
+
+	for _, c := range []struct {
+		step, status, to string
+		want             bool
+		guard            string
+	}{
+		{stageDone, statusDone, stageDeveloper, true, GuardCurrentChecks},
+		{stageDone, statusDoing, stageDeveloper, false, GuardCurrentChecks},
+		{stageDone, statusDone, stageDone, true, ""},
+		{stageDone, statusDoing, stageDone, false, GuardCurrentChecks},
+		{dropped, statusDone, stageDone, true, GuardCurrentChecks},
+		{stageQA, statusDoing, stageDeveloper, false, GuardCurrentChecks},
+	} {
+		x, err := CrossingOf(wf, c.step, c.status, c.to, statusDoing)
+		if err != nil || x.WasDone != c.want || x.Guard != c.guard {
+			t.Errorf("%s/%s -> %s: %v, %q, %v", c.step, c.status, c.to, x.WasDone, x.Guard, err)
+		}
+	}
+}
+
+func TestPlanNeeded(t *testing.T) {
+	t.Parallel()
+
+	wf := api.WorkflowDefinition{ID: "shop", Stages: []api.StageDefinition{{ID: "plan"}, {ID: stageBuild}, {ID: "gate"}}}
+	wf.Transitions = []api.TransitionRule{{From: "*", To: stageBuild, Guards: []string{GuardCurrentChecks}}}
+
+	if PlanNeeded(wf, "gate", "doing") {
+		t.Error("a workflow that asks for no plan needs none")
+	}
+
+	wf.Transitions = []api.TransitionRule{{From: "*", To: "plan"}, {From: "*", To: stageBuild, Guards: []string{GuardAcceptedPlan}}}
+	for step, want := range map[string]bool{"plan": false, stageBuild: true, "gate": true} {
+		if got := PlanNeeded(wf, step, "doing"); got != want {
+			t.Errorf("at %s: %v", step, got)
+		}
 	}
 }

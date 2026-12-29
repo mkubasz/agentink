@@ -1,8 +1,8 @@
-# 0043 — Kotlin Multiplatform, Android, and iOS client foundation under `mobile/`
+# 0059 — Kotlin Multiplatform, Android, and iOS client foundation under `mobile/`
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-29, INK-56)
 - **Date:** 2026-12-24
-- **Spec:** [INK-56](../specs/INK-56-kmp-android-ios-client-foundation.md) · **Decision points:** D1–D4 (owner, 2026-12-24)
+- **Spec:** [INK-56](../specs/archive/INK-56-kmp-android-ios-client-foundation.md) · **Decision points:** D1–D4 (owner, 2026-12-24)
 - **Amends:** [ADR 0002](0002-monorepo-layout.md) (adds top-level `mobile/`) · **Clarifies:** [ADR 0011](0011-standalone-hub-with-unbrainrot-integration-boundaries.md) (standalone AgentInk mobile clients with zero build coupling to `unbrainrot-app`)
 
 ## Context

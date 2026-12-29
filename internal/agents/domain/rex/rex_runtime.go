@@ -685,9 +685,9 @@ func (r *Runtime) SendInput(ctx context.Context, handle runtime.LaunchHandle, te
 
 // SendKey sends a single allowlisted key press directly via `rex send-key`
 // without bracketed paste or a trailing Enter (for TUI selectors such as
-// Claude Code's 1/2/3/Esc permission prompt).
+// Claude Code's 1/2/3/Esc or agy's 1/2/3/4/ctrl+k/alt+j permission prompts).
 func (r *Runtime) SendKey(ctx context.Context, handle runtime.LaunchHandle, key string) error {
-	normalized, err := NormalizeMissionKey(key)
+	normalized, err := ValidateRexKey(key)
 	if err != nil {
 		return err
 	}

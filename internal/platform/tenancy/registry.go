@@ -70,6 +70,17 @@ func (r *Registry[T]) SetBusy(fn func(T) bool) {
 // share one open; a failed open is not cached. A runtime that CloseIdle is closing is
 // reopened only once its close has finished, so two instances never hold one profile.
 func (r *Registry[T]) Acquire(ctx context.Context, scope Scope) (T, func(), error) {
+	return r.acquire(ctx, scope, false)
+}
+
+// AcquirePassive behaves like Acquire, except releasing the returned hold does not refresh
+// lastUsed. Used by background holders (such as the session hub) that track their own idle
+// window, so releasing an already-idle hold lets CloseIdle reap the profile in the same sweep pass.
+func (r *Registry[T]) AcquirePassive(ctx context.Context, scope Scope) (T, func(), error) {
+	return r.acquire(ctx, scope, true)
+}
+
+func (r *Registry[T]) acquire(ctx context.Context, scope Scope, passive bool) (T, func(), error) {
 	var zero T
 
 	if err := scope.Validate(); err != nil {
@@ -103,7 +114,7 @@ func (r *Registry[T]) Acquire(ctx context.Context, scope Scope) (T, func(), erro
 
 	e, found := r.entries[scope]
 	if !found {
-		e = &entry[T]{ready: make(chan struct{})}
+		e = &entry[T]{ready: make(chan struct{}), lastUsed: r.now()}
 		r.entries[scope] = e
 	}
 
@@ -118,20 +129,30 @@ func (r *Registry[T]) Acquire(ctx context.Context, scope Scope) (T, func(), erro
 	select {
 	case <-e.ready:
 	case <-ctx.Done():
-		r.drop(scope, e)
+		r.drop(scope, e, !passive)
 
 		return zero, nil, ctx.Err()
 	}
 
 	if e.err != nil {
-		r.drop(scope, e)
+		r.drop(scope, e, !passive)
 
 		return zero, nil, e.err
 	}
 
+	r.mu.Lock()
+	closed := r.closed
+	r.mu.Unlock()
+
+	if closed {
+		r.drop(scope, e, !passive)
+
+		return zero, nil, ErrRegistryClosed
+	}
+
 	var once sync.Once
 
-	release := func() { once.Do(func() { r.drop(scope, e) }) }
+	release := func() { once.Do(func() { r.drop(scope, e, !passive) }) }
 
 	return e.runtime, release, nil
 }
@@ -139,12 +160,14 @@ func (r *Registry[T]) Acquire(ctx context.Context, scope Scope) (T, func(), erro
 // drop gives back one use; a failed entry is forgotten when its last user leaves. It reads
 // e.err only once the entry is ready: before that the opener is still writing it, and the
 // opener's own drop, after it, forgets a failed entry.
-func (r *Registry[T]) drop(scope Scope, e *entry[T]) {
+func (r *Registry[T]) drop(scope Scope, e *entry[T], refreshLastUsed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	e.users--
-	e.lastUsed = r.now()
+	if refreshLastUsed {
+		e.lastUsed = r.now()
+	}
 
 	select {
 	case <-e.ready:
@@ -220,14 +243,9 @@ func (r *Registry[T]) Close() error {
 
 	r.closed = true
 
-	var all []T
-
+	entries := make([]*entry[T], 0, len(r.entries))
 	for _, e := range r.entries {
-		<-e.ready
-
-		if e.err == nil {
-			all = append(all, e.runtime)
-		}
+		entries = append(entries, e)
 	}
 
 	r.entries = map[Scope]*entry[T]{}
@@ -241,8 +259,12 @@ func (r *Registry[T]) Close() error {
 
 	var errs []error
 
-	for _, v := range all {
-		errs = append(errs, v.Close())
+	for _, e := range entries {
+		<-e.ready
+
+		if e.err == nil {
+			errs = append(errs, e.runtime.Close())
+		}
 	}
 
 	for _, done := range pending { // an idle close in flight finishes before Close returns

@@ -83,7 +83,7 @@ vault_read() {                                   # $1 = vault path, $2 = marker 
       [ -f "$VAULT_DIR/$1" ] && grep -qE -- "$2" "$VAULT_DIR/$1" && { cat "$VAULT_DIR/$1"; return 0; }
       echo "vault read of $1 lacks '$2' after $n tries" >&2; return 1
     fi
-    perl -e 'select(undef,undef,undef,1.5)'
+    perl -e 'select(undef,undef,undef,shift)' "${FLOW_VAULT_PAUSE:-1.5}"
   done
   printf '%s\n' "$c"
 }
@@ -299,7 +299,7 @@ hub_write() {
   ink_call "$@" --project "$slug" --origin flow >/dev/null; rc=$?
   case $rc in
     0) return 0;;
-    1) return 1;;
+    1|4) return 1;;                              # 4: what is missing waits for the owner's answer
     *) echo "spec-flow: agentinkd did not answer (agentink-cli exit $rc): writing locally" >&2; return 2;;
   esac
 }
@@ -316,6 +316,38 @@ hub_write_host() {
     1) return 1;;
     *) echo "spec-flow: the hub did not answer in time (agentink-cli exit $rc): written here, the daemon sends it later" >&2; return 2;;
   esac
+}
+
+# move_ready <step> <status> (INK-2): in a project whose workflow guards its moves, a spec
+# enters Developer, QA or Done only when `agentink-cli check ready` says yes; agentink-cli's words
+# say what is missing and the command that fixes it. It is asked in the checkout that holds the
+# spec, so the plan and the code there are judged, from a worktree too. agentink-cli itself lets a
+# move that nobody guards go on with the hub away. A silent hub is a no: a guard that a stopped
+# agentinkd opens is no guard.
+move_ready() {
+  local dir top out rc=0 guarded=0
+  case $1 in developer|qa|done) ;; *) return 0;; esac
+  dir=$(cd "$(dirname "$SPEC")" && pwd -P) || return 1
+  top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || top=$dir
+  out=$dir
+  while :; do
+    ! grep -qE 'require_(accepted_plan|current_checks)' "$out/.agentink/workflow.json" 2>/dev/null || { guarded=1; break; }
+    [ "$out" != "$top" ] && [ "$out" != / ] || break
+    out=$(dirname "$out")
+  done
+  [ "$guarded" = 1 ] || return 0
+  [ "$FLOW_MODE" != folder ] || { echo "spec-flow: $ID -> $1 not checked: a host has no spec routes" >&2; return 0; }
+  if [ -n "$(ink_bin)" ]; then
+    out=$(cd "$dir" && FLOW_INK_TIMEOUT=${FLOW_INK_TIMEOUT:-15s} FLOW_INK_ALARM=${FLOW_INK_ALARM:-20} ink_call check ready "$ID" --for "$1" --status "$2" 2>&1 >/dev/null) || rc=$?
+    [ "$rc" != 0 ] || return 0
+    case $out in *'unknown command "check"'*) out='this agentink-cli knows no `check`, and the project guards its moves
+Fix: just build';; esac
+  else
+    rc=127; out='no agentink-cli here, and the project guards its moves
+Fix: just build'
+  fi
+  [ -z "$out" ] || printf '%s\n' "$out" >&2
+  echo "spec-flow: bump $1 stopped (agentink-cli check ready exit $rc): nothing was written" >&2; return 1
 }
 
 # The spec already says it: the hub wrote it and timed out after (step, status, last line).
@@ -365,6 +397,7 @@ bump() {                                         # $1 = step, $2 = status, $3 = 
   i=$(vault_read "$IDX" '^(id|ticket): ') || return 1
   obs read path="$TDIR/summary.md" | grep -q '^Error: .*not found' \
     || { s=$(vault_read "$TDIR/summary.md" '^## Where it stands$') || return 1; }   # close deletes the summary
+  move_ready "$1" "$2" || return 1
   rc=2; [ "$1" = done ] || { rc=0; hub_write spec move "$ID" "$1" --status "$2" --note "$3" || rc=$?; }
   [ $rc -ne 1 ] || return 1
   [ $rc -eq 0 ] || spec_says "$1" "$2" "$3" || bump_local "$1" "$2" "$3"

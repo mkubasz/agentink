@@ -1,6 +1,7 @@
 package sessionclient_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -408,5 +409,76 @@ func TestCloseIsIdempotentAndEndsSubscriptions(t *testing.T) {
 
 	if err := a.c.Start(t.Context()); !errors.Is(err, sessionclient.ErrStarted) {
 		t.Fatalf("second start: %v", err)
+	}
+}
+
+func TestCloseBeforeStartClosesDoneAndStartIsNoOp(t *testing.T) {
+	t.Parallel()
+
+	c, err := sessionclient.New(sessionclient.Config{
+		URL:      "ws://127.0.0.1:1/v1/session",
+		DeviceID: "dev-preclose",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close before Start: %v", err)
+	}
+
+	select {
+	case <-c.Done():
+	case <-time.After(time.Second):
+		t.Fatal("Done was not closed by Close before Start")
+	}
+
+	if c.State() != sessionclient.StateClosed {
+		t.Fatalf("state = %s, want closed", c.State())
+	}
+
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatalf("Start after Close returned %v, want nil no-op", err)
+	}
+
+	if c.State() != sessionclient.StateClosed {
+		t.Fatalf("state after no-op Start = %s, want closed", c.State())
+	}
+}
+
+func TestStartAndCloseConcurrentNoRace(t *testing.T) {
+	t.Parallel()
+
+	for range 25 {
+		c, err := sessionclient.New(sessionclient.Config{
+			URL:      "ws://127.0.0.1:1/v1/session",
+			DeviceID: "dev-race",
+			Sleep: func(ctx context.Context, _ time.Duration) error {
+				<-ctx.Done()
+
+				return ctx.Err()
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			_ = c.Close()
+		}()
+
+		_ = c.Start(t.Context())
+
+		<-done
+
+		select {
+		case <-c.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatal("Done not closed after concurrent Start/Close")
+		}
 	}
 }

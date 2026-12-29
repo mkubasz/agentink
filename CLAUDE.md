@@ -74,7 +74,11 @@
     recipes. From agentinkd, address a pane with `--session <block id>` beside
     `--block <block id>`: rex looks for `--block` only in the session of the
     caller's own `REX_BLOCK`, so all 17 of INK-17's wakes failed with `block
-    target … not found` on a live pane.
+    target … not found` on a live pane. A fake Rex repeats what the real one
+    printed for the same command, errors included: `e2e/testdata/fake-rex.sh`
+    said `block target … not found` where `block.method` says `block not found …
+    (status=404 code=not_found)`, so the hub never freed a lost mission's folder
+    until qa (INK-27).
 - **Desktop application (ADR 0055):** "the desktop application" means the Wails shell
   (`desktop/wails`), and its built executable is `.bin/desktop/agentink`
   (`just wails-build`, beside its private hub `.bin/desktop/agentinkd`). Build output is
@@ -100,7 +104,18 @@
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.
-- **Gate:** `just gate` (test, lint, provenance) before Developer Review Round 1
+- **Tests and time:** a test never asserts elapsed time or needs a narrow window;
+  it waits for the state it checks, not for a count of calls on the way there,
+  with the package's shared deadline and never its own; one that stays unstable
+  is removed, not rerun (owner, INK-27: "wszystkie testy wrazliwe na czas i
+  niestabilne wyrzucamy"). A product time limit (git, hook, Rex) is a package
+  variable that the package's tests raise to a minute.
+- **Evidence-backed spec flow & improvement runs (ADR 0074, ADR 0075, ADR 0076):**
+  checks run in the caller's checkout through `agentink-cli check run`, results
+  and plan acceptance live in the hub's per-profile event log, and Orders
+  improvement runs (`<profile>/improve.json`) run asynchronously on `webMux`-only
+  routes behind `launchGuard`. See `docs/architecture/spec-evidence-and-improvement.md`.
+- **Gate:** `just gate` (test, lint, provenance, shell-crosscheck, flow-test) before Developer Review Round 1
   and every commit (so reviewer rounds spend budget on logic/UX bugs, not
   `golangci-lint` noise); `just e2e` at the end of every phase (ADR 0009).
 - **Git remotes:** push only to `origin` (`gitlab.com/aispiritlabsforge/agentink`).

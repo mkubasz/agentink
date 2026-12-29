@@ -253,7 +253,7 @@ func fakeWorker(t *testing.T) *httptest.Server {
 			"engine":    map[string]any{"name": "stub", "version": "0.0.1"},
 			"alignment": map[string]any{"ok": true, "qr_payload": "INK:" + pageID + ":1", "residual_px": 0.5},
 			"fields": map[string]any{
-				"choice":    map[string]any{kindField: "choice", valueField: "A", confidenceField: 0.99, "ink_ratio": 0.4},
+				"choice":    map[string]any{kindField: kindChoice, valueField: "A", confidenceField: 0.99, "ink_ratio": 0.4},
 				"otherwise": map[string]any{kindField: "text", valueField: "tylko przy kasie", "raw": "tylko przy kasie", confidenceField: 0.95},
 				"sketch":    map[string]any{kindField: "sketch", valueField: nil, confidenceField: 1},
 			},
@@ -268,7 +268,7 @@ func fakeWorker(t *testing.T) *httptest.Server {
 
 		_ = os.WriteFile(filepath.Join(req.PageDir, "ocr.json"), body, 0o600)
 
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", e2eJSONType)
 		_, _ = w.Write(body)
 	})
 
@@ -282,7 +282,7 @@ func callWorker(url, pageDir, device string) (map[string]any, error) {
 	body, _ := json.Marshal(map[string]string{"page_dir": pageDir, "device": device, "engine": "stub"})
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, url+"/v1/recognize", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", e2eJSONType)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

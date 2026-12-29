@@ -138,7 +138,7 @@ class FakeElement {
   replaceChildren(...nodes) {
     this.children = [];
     this._text = '';
-    this.append(...nodes);
+    this.append(...nodes.map((n) => n ?? String(n))); // as a browser does
   }
 
   addEventListener(type, fn) {
@@ -319,9 +319,9 @@ function createFakeDocument(lang = 'en') {
         ),
         el(
           'button',
-          { type: 'button', 'data-orders-tab': 'pipeline', class: 'area-view-tab' },
+          { type: 'button', 'data-orders-tab': 'improve', class: 'area-view-tab' },
           el('span', {}, 'Improvement Pipeline'),
-          el('span', { id: 'orders-cnt-cand', hidden: true }),
+          el('span', { id: 'orders-cnt-improve', hidden: true }),
         ),
         el(
           'button',
@@ -411,7 +411,7 @@ function makeOrder(overrides = {}) {
   };
 }
 
-function setupEnv({ lang = 'en', storageInitial = {}, apiFetch, debounceMs = 15 } = {}) {
+function setupEnv({ lang = 'en', storageInitial = {}, apiFetch, debounceMs = 15, improve } = {}) {
   const { doc, el } = createFakeDocument(lang);
   const prevDocument = globalThis.document;
   globalThis.document = doc;
@@ -420,6 +420,7 @@ function setupEnv({ lang = 'en', storageInitial = {}, apiFetch, debounceMs = 15 
   const ctrl = createOrdersController({
     el,
     apiFetch,
+    improve,
     storage,
     debounceMs,
     showBanner: (msg, kind = 'info') => banners.push({ msg, kind }),
@@ -532,8 +533,7 @@ test('orders migration Case A: imports legacy localStorage, sets marker ONLY aft
     assert.equal(env.doc.getElementById('orders-error-banner'), null);
     assert.ok(env.doc.getElementById('orders-migration-banner'));
     assert.match(env.doc.getElementById('orders-migration-banner').textContent, /1/);
-    assert.equal(env.doc.getElementById('nav-orders-count').textContent, '1');
-    assert.equal(env.doc.getElementById('nav-orders-count').hidden, false);
+    assert.equal(env.doc.getElementById('nav-orders-count').hidden, true, 'an old candidate is not something that waits');
   } finally {
     env.cleanup();
   }
@@ -557,7 +557,7 @@ test('orders migration Case B & C: seeds defaults when fresh, never resurrects d
   try {
     await envB.ctrl.load();
     assert.equal(envB.storage.getItem(ORDERS_MIGRATED_KEY), '1');
-    assert.equal(callsB.length, 2);
+    assert.deepEqual(callsB.map((c) => c.path).filter((p) => p.startsWith('/v1/orders')), ['/v1/orders', '/v1/orders/import']);
   } finally {
     envB.cleanup();
   }
@@ -573,7 +573,7 @@ test('orders migration Case B & C: seeds defaults when fresh, never resurrects d
   });
   try {
     await envC.ctrl.load();
-    assert.equal(callsC.length, 1);
+    assert.deepEqual(callsC.map((c) => c.path).filter((p) => p.startsWith('/v1/orders')), ['/v1/orders']);
     assert.equal(envC.storage.getItem(ORDERS_MIGRATED_KEY), '1');
     assert.equal(envC.doc.getElementById('nav-orders-count').hidden, true);
   } finally {
@@ -718,187 +718,6 @@ test('orders debounced save: serializes PUTs, never overwrites newer keystrokes,
     await new Promise((r) => setTimeout(r, 10));
     assert.equal(putPayloads.length, 3);
     assert.deepEqual(putPayloads[2], { prompt: 'Draft 5 blur' });
-  } finally {
-    env.cleanup();
-  }
-});
-
-test('orders pipeline: Run Improvement Cycle flushes prompt, uses 120s timeout, labels AI vs heuristic, handles 409/429', async () => {
-  let ord = makeOrder({
-    pipeline: {
-      stage: 1,
-      candidate_ver: 'v4-rc1',
-      candidate_score: 91,
-      candidate_pass_rate: '1/2',
-      rationale: '',
-      candidate_prompt: 'You are the Spec Architect for {{project}}.',
-      last_run_mode: '',
-      last_run_provider: '',
-      last_run_model: '',
-      last_run_at: '',
-      fallback_reason: '',
-      feedback_log: [],
-    },
-  });
-  const calls = [];
-  let nextRunOutcome = 'heuristic';
-
-  const env = setupEnv({
-    debounceMs: 200,
-    storageInitial: { [ORDERS_MIGRATED_KEY]: '1' },
-    apiFetch: async (path, opts = {}) => {
-      calls.push({ path, opts });
-      if (path === '/v1/orders') return { initialized: true, orders: [ord] };
-      if (path === `/v1/orders/${ord.id}` && opts.method === 'PUT') {
-        const body = JSON.parse(opts.body);
-        ord = { ...ord, ...body };
-        return { order: ord };
-      }
-      if (path === `/v1/orders/${ord.id}/run` && opts.method === 'POST') {
-        assert.equal(opts.headers?.['Content-Type'], 'application/json');
-        assert.equal(opts.timeoutMs, 120_000);
-        assert.deepEqual(JSON.parse(opts.body), { mode: 'auto' });
-        if (nextRunOutcome === '409') {
-          const e = new Error('orders: improvement run already in progress');
-          e.status = 409;
-          throw e;
-        }
-        if (nextRunOutcome === '429') {
-          const e = new Error('orders: too many concurrent improvement runs');
-          e.status = 429;
-          throw e;
-        }
-        if (nextRunOutcome === 'heuristic') {
-          ord = makeOrder({
-            prompt: ord.prompt,
-            pipeline: {
-              ...ord.pipeline,
-              stage: 4,
-              candidate_ver: 'v4-rc1',
-              candidate_score: 95,
-              candidate_pass_rate: '2/2',
-              candidate_prompt: `${ord.prompt}\n- Rubric guardrail`,
-              rationale: 'Offline heuristic refined guardrails.',
-              last_run_mode: 'heuristic',
-              last_run_provider: '',
-              last_run_model: '',
-              fallback_reason: 'no AI provider configured\u202e',
-            },
-          });
-          return {
-            order: ord,
-            run: { mode: 'heuristic', fallback_used: true, fallback_reason: 'no AI provider configured\u202e', duration_ms: 8 },
-          };
-        }
-        ord = makeOrder({
-          prompt: ord.prompt,
-          pipeline: {
-            ...ord.pipeline,
-            stage: 4,
-            candidate_ver: 'v4-rc2',
-            candidate_score: 98,
-            candidate_pass_rate: '2/2',
-            candidate_prompt: `${ord.prompt}\n- AI refined guardrail`,
-            rationale: 'AI evaluator tightened constraints.',
-            last_run_mode: 'ai',
-            last_run_provider: 'claude-cli',
-            last_run_model: 'haiku',
-            fallback_reason: '',
-          },
-        });
-        return {
-          order: ord,
-          run: { mode: 'ai', provider_id: 'claude-cli', model: 'haiku', fallback_used: false, duration_ms: 420 },
-        };
-      }
-      if (path === `/v1/orders/${ord.id}/decision` && opts.method === 'POST') {
-        assert.equal(opts.headers?.['Content-Type'], 'application/json');
-        const body = JSON.parse(opts.body);
-        if (body.action === 'promote') {
-          ord = makeOrder({
-            version: 'v4',
-            score: ord.pipeline.candidate_score,
-            prompt: ord.pipeline.candidate_prompt,
-            pipeline: { ...ord.pipeline, stage: 1, candidate_ver: 'v5-rc1', candidate_prompt: ord.pipeline.candidate_prompt },
-          });
-        } else {
-          ord = makeOrder({
-            pipeline: {
-              ...ord.pipeline,
-              stage: 2,
-              feedback_log: [{ text: body.feedback, at: '2026-12-18T12:00:00Z' }],
-            },
-          });
-        }
-        return { order: ord };
-      }
-      throw new Error(`unexpected ${opts.method || 'GET'} ${path}`);
-    },
-  });
-  try {
-    await env.ctrl.load();
-
-    // Dirty edit before switching to pipeline and running -> must flush PUT before POST /run.
-    const editor = env.doc.getElementById('order-prompt-editor');
-    editor.value = 'Edited before run {{project}}';
-    editor.dispatchEvent({ type: 'input' });
-
-    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
-    await new Promise((r) => setTimeout(r, 15));
-
-    const runBtn = env.doc.getElementById('order-run-cycle-btn');
-    assert.ok(runBtn);
-    runBtn.click();
-    await new Promise((r) => setTimeout(r, 20));
-
-    const putIdx = calls.findIndex((c) => c.opts?.method === 'PUT');
-    const runIdx = calls.findIndex((c) => c.path.endsWith('/run'));
-    assert.ok(putIdx >= 0 && runIdx > putIdx, 'dirty prompt PUT must flush before POST /run');
-
-    // Offline heuristic badge + fallback reason rendered clearly.
-    const modeChip = env.doc.querySelector('[data-run-mode="heuristic"]');
-    assert.ok(modeChip);
-    for (const text of [env.doc.getElementById('orders-detail-col').textContent, env.banners.at(-1).msg]) assert.match(text, /no AI provider configured‹U\+202E›/);
-
-    // Re-run in AI mode.
-    nextRunOutcome = 'ai';
-    env.doc.getElementById('order-run-cycle-btn').click();
-    await new Promise((r) => setTimeout(r, 20));
-    const aiChip = env.doc.querySelector('[data-run-mode="ai"]');
-    assert.ok(aiChip);
-    assert.match(aiChip.textContent, /claude-cli\/haiku/);
-
-    // Handle 409 Conflict cleanly.
-    nextRunOutcome = '409';
-    env.doc.getElementById('order-run-cycle-btn').click();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.ok(env.doc.getElementById('order-run-error'));
-    assert.equal(env.doc.getElementById('order-run-cycle-btn').disabled, false);
-
-    // Handle 429 Too Many Requests cleanly.
-    nextRunOutcome = '429';
-    env.doc.getElementById('order-run-cycle-btn').click();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.ok(env.doc.getElementById('order-run-error'));
-
-    // Reject with feedback calls POST /decision.
-    env.doc.getElementById('order-reject-toggle-btn').click();
-    const fbInput = env.doc.getElementById('order-reject-feedback');
-    fbInput.value = 'Keep under 10 lines';
-    env.doc.getElementById('order-reject-confirm-btn').click();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.ok(calls.some((c) => c.path.endsWith('/decision') && JSON.parse(c.opts.body).action === 'reject'));
-
-    // Run again to reach stage 4, then Promote to Production.
-    nextRunOutcome = 'ai';
-    env.doc.getElementById('order-run-cycle-btn').click();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(env.doc.getElementById('nav-orders-count').textContent, '1');
-
-    env.doc.getElementById('order-promote-btn').click();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.ok(calls.some((c) => c.path.endsWith('/decision') && JSON.parse(c.opts.body).action === 'promote'));
-    assert.equal(env.doc.getElementById('nav-orders-count').hidden, true);
   } finally {
     env.cleanup();
   }
@@ -1108,7 +927,7 @@ test('orders SSE refresh: background load() while isDirty() preserves unsaved pr
   }
 });
 
-test('orders pipeline 504 timeout and + Golden Test form persistence', async () => {
+test('orders golden tests: the form saves a test and gives it no result', async () => {
   let ord = makeOrder({ golden_tests: [] });
   const calls = [];
   const env = setupEnv({
@@ -1116,11 +935,6 @@ test('orders pipeline 504 timeout and + Golden Test form persistence', async () 
     apiFetch: async (path, opts = {}) => {
       calls.push({ path, opts });
       if (path === '/v1/orders') return { initialized: true, orders: [ord] };
-      if (path.endsWith('/run')) {
-        const e = new Error('orders: improvement run timed out');
-        e.status = 504;
-        throw e;
-      }
       if (opts.method === 'PUT') {
         const body = JSON.parse(opts.body);
         ord = { ...ord, ...body };
@@ -1131,14 +945,6 @@ test('orders pipeline 504 timeout and + Golden Test form persistence', async () 
   });
   try {
     await env.ctrl.load();
-
-    // 504 timeout on Run Improvement Cycle exits busy state cleanly.
-    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
-    env.doc.getElementById('order-run-cycle-btn').click();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.ok(env.doc.getElementById('order-run-error'));
-    assert.match(env.doc.getElementById('order-run-error').textContent, /timed out/i);
-    assert.equal(env.doc.getElementById('order-run-cycle-btn').disabled, false);
 
     // + Golden Test form persists via PUT /v1/orders/{id}.
     env.doc.querySelector('[data-orders-tab="golden"]').click();
@@ -1155,185 +961,9 @@ test('orders pipeline 504 timeout and + Golden Test form persistence', async () 
     assert.equal(body.golden_tests.length, 1);
     assert.equal(body.golden_tests[0].input, 'Missing rollback section');
     assert.equal(body.golden_tests[0].expected, 'Flags missing rollback cost');
-  } finally {
-    env.cleanup();
-  }
-});
-
-test('orders concurrency: typing in #order-prompt-editor while /run or reject is in flight is never clobbered', async () => {
-  const initialPrompt = 'Initial production prompt {{project}}';
-  const ord = makeOrder({ prompt: initialPrompt });
-  let resolveRun;
-  let resolveReject;
-  const putPrompts = [];
-
-  const env = setupEnv({
-    debounceMs: 500,
-    storageInitial: { [ORDERS_MIGRATED_KEY]: '1' },
-    apiFetch: async (path, opts = {}) => {
-      if (path === '/v1/orders') return { initialized: true, orders: [ord] };
-      if (path === `/v1/orders/${ord.id}/run` && opts.method === 'POST') {
-        await new Promise((r) => {
-          resolveRun = r;
-        });
-        return {
-          order: makeOrder({
-            prompt: initialPrompt,
-            pipeline: {
-              ...ord.pipeline,
-              stage: 4,
-              candidate_ver: 'v4-rc2',
-              candidate_score: 97,
-              candidate_pass_rate: '2/2',
-              last_run_mode: 'ai',
-            },
-          }),
-          run: { mode: 'ai', provider_id: 'claude-cli', model: 'haiku', fallback_used: false, duration_ms: 120 },
-        };
-      }
-      if (path === `/v1/orders/${ord.id}/decision` && opts.method === 'POST') {
-        await new Promise((r) => {
-          resolveReject = r;
-        });
-        return {
-          order: makeOrder({
-            prompt: initialPrompt,
-            pipeline: {
-              ...ord.pipeline,
-              stage: 2,
-              feedback_log: [{ text: 'Too verbose', at: '2026-12-18T12:30:00Z' }],
-            },
-          }),
-        };
-      }
-      if (path === `/v1/orders/${ord.id}` && opts.method === 'PUT') {
-        const body = JSON.parse(opts.body);
-        putPrompts.push(body.prompt);
-        return { order: makeOrder({ prompt: body.prompt }) };
-      }
-      throw new Error(`unexpected ${opts.method || 'GET'} ${path}`);
-    },
-  });
-  try {
-    await env.ctrl.load();
-
-    // Start POST /v1/orders/{id}/run from Pipeline tab.
-    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
-    env.doc.getElementById('order-run-cycle-btn').click();
-    await new Promise((r) => setTimeout(r, 10));
-    assert.equal(typeof resolveRun, 'function', '/run request must be in flight');
-
-    // Switch back to Library tab and type into #order-prompt-editor while /run is in flight.
-    env.doc.querySelector('[data-orders-tab="library"]').click();
-    const editor = env.doc.getElementById('order-prompt-editor');
-    assert.ok(editor);
-    editor.value = 'Typed while /run is in flight';
-    editor.dispatchEvent({ type: 'input' });
-    assert.equal(env.ctrl.isDirty(), true);
-
-    // Resolve /run with the stale pre-edit prompt -> editor and in-memory prompt MUST be preserved.
-    resolveRun();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.equal(env.doc.getElementById('order-prompt-editor'), editor);
-    assert.equal(editor.value, 'Typed while /run is in flight');
-    assert.equal(env.ctrl.isDirty(), true);
-
-    // Re-rendering Library tab must also show the typed prompt (not the stale /run prompt).
-    env.ctrl.render();
-    assert.equal(env.doc.getElementById('order-prompt-editor').value, 'Typed while /run is in flight');
-
-    // Flush before starting reject so we can test concurrent typing during reject independently.
-    await env.ctrl.flushPendingSave();
-    assert.deepEqual(putPrompts, ['Typed while /run is in flight']);
-
-    // Start reject decision while on Pipeline tab.
-    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
-    env.doc.getElementById('order-reject-toggle-btn').click();
-    env.doc.getElementById('order-reject-feedback').value = 'Too verbose';
-    env.doc.getElementById('order-reject-confirm-btn').click();
-    await new Promise((r) => setTimeout(r, 10));
-    assert.equal(typeof resolveReject, 'function', '/decision reject request must be in flight');
-
-    // Switch to Library tab and type while reject is in flight.
-    env.doc.querySelector('[data-orders-tab="library"]').click();
-    const editor2 = env.doc.getElementById('order-prompt-editor');
-    editor2.value = 'Typed while reject is in flight';
-    editor2.dispatchEvent({ type: 'input' });
-
-    // Resolve reject with stale pre-edit prompt -> typed prompt MUST be preserved.
-    resolveReject();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.equal(env.doc.getElementById('order-prompt-editor'), editor2);
-    assert.equal(editor2.value, 'Typed while reject is in flight');
-    env.ctrl.render();
-    assert.equal(env.doc.getElementById('order-prompt-editor').value, 'Typed while reject is in flight');
-
-    await env.ctrl.flushPendingSave();
-    assert.deepEqual(putPrompts, ['Typed while /run is in flight', 'Typed while reject is in flight']);
-  } finally {
-    env.cleanup();
-  }
-});
-
-
-test('orders AI settings: owner picks agent + model, run sends them, choice persists', async () => {
-  let ord = makeOrder();
-  const runBodies = [];
-  const env = setupEnv({
-    storageInitial: { [ORDERS_MIGRATED_KEY]: '1' },
-    apiFetch: async (path, opts = {}) => {
-      if (path === '/v1/orders') return { initialized: true, orders: [ord] };
-      if (path === '/v1/steward/config') {
-        return {
-          active_provider: 'agy-cli',
-          providers: [
-            { id: 'claude-cli', label: 'Claude Code CLI', model: 'sonnet', models: ['opus', 'sonnet', 'haiku'], enabled: true, available: true },
-            { id: 'agy-cli', label: 'Antigravity CLI', model: 'gemini-4-neon-high', enabled: true, available: true },
-            { id: 'off', label: 'Disabled', model: 'x', enabled: false, available: true },
-          ],
-        };
-      }
-      if (path === `/v1/orders/${ord.id}/run` && opts.method === 'POST') {
-        runBodies.push(JSON.parse(opts.body));
-        return { order: ord, run: { mode: 'ai', provider_id: 'claude-cli', model: 'opus', duration_ms: 5 } };
-      }
-      throw new Error(`unexpected ${opts.method || 'GET'} ${path}`);
-    },
-  });
-  env.doc.root.append(env.el('div', { id: 'orders-ai-settings', hidden: true }));
-  try {
-    await env.ctrl.load();
-    await new Promise((r) => setTimeout(r, 5));
-
-    const host = env.doc.getElementById('orders-ai-settings');
-    assert.equal(host.hidden, false);
-    let providerSel = env.doc.getElementById('orders-ai-provider');
-    const optionValues = providerSel.children.map((o) => o.value);
-    assert.deepEqual(optionValues, ['', 'claude-cli', 'agy-cli'], 'only enabled providers, server default first');
-    assert.equal(env.doc.getElementById('orders-ai-model').disabled, true, 'model needs an explicit agent');
-
-    providerSel.value = 'claude-cli';
-    providerSel.dispatchEvent({ type: 'change' });
-    const modelSel = env.doc.getElementById('orders-ai-model');
-    assert.equal(modelSel.disabled, false);
-    assert.deepEqual(modelSel.children.map((o) => o.value), ['', 'sonnet', 'opus', 'haiku']);
-    modelSel.value = 'opus';
-    modelSel.dispatchEvent({ type: 'change' });
-
-    assert.deepEqual(JSON.parse(env.storage.getItem('agentink-orders-ai:v1')), { provider_id: 'claude-cli', model: 'opus' });
-
-    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
-    env.doc.getElementById('order-run-cycle-btn').click();
-    await new Promise((r) => setTimeout(r, 10));
-    assert.deepEqual(runBodies, [{ mode: 'auto', provider_id: 'claude-cli', model: 'opus' }]);
-
-    // Back to the server default: no overrides are sent.
-    providerSel = env.doc.getElementById('orders-ai-provider');
-    providerSel.value = '';
-    providerSel.dispatchEvent({ type: 'change' });
-    env.doc.getElementById('order-run-cycle-btn').click();
-    await new Promise((r) => setTimeout(r, 10));
-    assert.deepEqual(runBodies[1], { mode: 'auto' });
+    assert.equal(body.golden_tests[0].prod_status, undefined, 'nobody ran it');
+    assert.equal(body.golden_tests[0].cand_status, undefined);
+    assert.doesNotMatch(env.doc.root.textContent, /PASS|FAIL/);
   } finally {
     env.cleanup();
   }
@@ -1360,14 +990,11 @@ test('orders model chip: click to change the model, keep an open list during ref
       throw new Error(`unexpected ${opts.method || 'GET'} ${path}`);
     },
   });
-  env.doc.root.append(env.el('div', { id: 'orders-ai-settings', hidden: true }));
   const picker = () => env.doc.getElementById('order-model-select');
   const tick = () => new Promise((r) => setTimeout(r, 5));
   try {
     await env.ctrl.load();
     await tick();
-    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
-
     assert.equal(picker().value, 'claude-sonnet-4', 'a model no provider lists is still shown');
     assert.deepEqual(picker().querySelectorAll('option').map((o) => o.value), ['', 'claude-sonnet-4', 'sonnet', 'opus', '__other__']);
 
@@ -1400,7 +1027,7 @@ test('orders model chip: click to change the model, keep an open list during ref
   }
 });
 
-test('orders pipeline: what a model wrote shows what hides in it, and the owner approves the text as it is', async () => {
+test('orders: an old candidate is shown with what hides in it, never tested and with no way to promote it', async () => {
   const hidden = 'rm\u202e -rf\u001b[8m x';
   const ord = makeOrder({ prompt: 'one\n\told\u202e' });
   ord.history[0].note = `note ${hidden}`;
@@ -1408,18 +1035,151 @@ test('orders pipeline: what a model wrote shows what hides in it, and the owner 
   const env = setupEnv({ storageInitial: { [ORDERS_MIGRATED_KEY]: '1' }, apiFetch: async () => ({ initialized: true, orders: [ord] }) });
   try {
     await env.ctrl.load();
-    const seen = [env.doc.root.textContent];
-    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
-    await new Promise((r) => setTimeout(r, 15));
-    seen.push(env.doc.root.textContent);
-    const page = seen.join('\n');
+    const page = env.doc.root.textContent;
     assert.match(page, /note rm‹U\+202E› -rf x/);
-    assert.match(page, /why rm‹U\+202E› -rf x/);
-    const added = env.doc.querySelectorAll('.diff-line.is-added').map((n) => n.textContent);
-    assert.deepEqual(added, ['+ \trm‹U+202E› -rf␛[8m x'], 'a candidate is shown with all that is in it');
-    const gone = env.doc.querySelectorAll('.diff-line.is-removed').map((n) => n.textContent);
-    assert.deepEqual(gone, ['- \told‹U+202E›']);
-    for (const text of seen) assert.doesNotMatch(text, /[\u001b\u202e]/);
+    const old = env.doc.getElementById('order-old-candidate');
+    assert.match(old.textContent, /never tested/);
+    assert.match(old.textContent, /why rm‹U\+202E› -rf x/);
+    assert.ok(old.textContent.includes('one\n\trm‹U+202E› -rf␛[8m x'), 'the candidate is shown with all that is in it');
+    assert.equal(old.querySelectorAll('button').length, 0);
+    assert.doesNotMatch(page, /[\u001b\u202e]/);
+    assert.doesNotMatch(page, /%/, 'no score is shown as a measured one');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('orders: a prompt nobody scored says so, and an old score is called old', async () => {
+  const fresh = makeOrder({ score: 0, history: [], pipeline: { stage: 1, feedback_log: [] } });
+  let ord = fresh;
+  const env = setupEnv({ storageInitial: { [ORDERS_MIGRATED_KEY]: '1' }, apiFetch: async () => ({ initialized: true, orders: [ord] }) });
+  try {
+    await env.ctrl.load();
+    assert.match(env.doc.getElementById('orders-detail-col').textContent, /not scored/);
+    assert.equal(env.doc.getElementById('order-old-candidate'), null);
+    ord = makeOrder({ pipeline: { stage: 1, feedback_log: [] } });
+    await env.ctrl.load();
+    assert.match(env.doc.getElementById('orders-detail-col').textContent, /old score: 91/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('orders: the text that a change replaced can be read in the history, and is not lost by a save', async () => {
+  let ord = makeOrder();
+  ord.history = [{ ver: 'v4', score: 0, note: 'Improvement, change 1', at: '' }, { ver: 'v3', score: 91, note: 'Initial', at: '', prompt: 'the old\n\trules\u202e\u0007' }];
+  const puts = [];
+  const env = setupEnv({
+    storageInitial: { [ORDERS_MIGRATED_KEY]: '1' },
+    apiFetch: async (_path, opts = {}) => {
+      if (opts.method !== 'PUT') return { initialized: true, orders: [ord] };
+      puts.push(JSON.parse(opts.body));
+      ord = { ...ord, ...puts.at(-1) };
+      return { order: ord };
+    },
+  });
+  try {
+    await env.ctrl.load();
+    const texts = () => env.doc.querySelectorAll('pre').map((n) => n.textContent).filter((x) => x.includes('the old'));
+    assert.deepEqual(texts(), ['the old\n\trules‹U+202E›␇']);
+    assert.match(env.doc.root.textContent, /Text of v3/);
+    assert.doesNotMatch(env.doc.root.textContent, /Text of v4/);
+    env.doc.querySelectorAll('button').find((b) => /new version/i.test(b.textContent)).click();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(puts[0].history.find((h) => h.ver === 'v3').prompt, 'the old\n\trules\u202e\u0007');
+    assert.equal(texts().length, 1);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('orders: when they cannot be read, the panel says so and nothing else', async () => {
+  const env = setupEnv({ apiFetch: async () => { throw new Error('the hub is away'); } });
+  try {
+    await env.ctrl.load();
+    const col = env.doc.getElementById('orders-detail-col');
+    assert.match(col.textContent, /the hub is away|Could not reach/);
+    assert.doesNotMatch(col.textContent, /null/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('orders: a version saved by hand does not take the score of the text before it', async () => {
+  let ord = makeOrder();
+  const puts = [];
+  const env = setupEnv({
+    storageInitial: { [ORDERS_MIGRATED_KEY]: '1' },
+    apiFetch: async (path, opts = {}) => {
+      if (opts.method === 'PUT') {
+        puts.push(JSON.parse(opts.body));
+        ord = { ...ord, ...puts.at(-1) };
+        return { order: ord };
+      }
+      return { initialized: true, orders: [ord] };
+    },
+  });
+  try {
+    await env.ctrl.load();
+    env.doc.querySelectorAll('button').find((b) => /new version/i.test(b.textContent)).click();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0].score, 0);
+    assert.equal(puts[0].pass_rate, '');
+    assert.equal(puts[0].history[0].score, 0);
+    assert.equal(puts[0].history[1].score, 91, 'the version before keeps its own');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('orders: the Improvement tab holds the runs, keeps their view, and leaves when an order is chosen', async () => {
+  const ord = makeOrder();
+  const calls = [];
+  let view;
+  const improve = {
+    view: () => (view ??= document.createElement('div')),
+    load: async () => calls.push('load'),
+    draw: () => {},
+    openDialog: (preset) => calls.push(['dialog', preset]),
+  };
+  const env = setupEnv({ improve, storageInitial: { [ORDERS_MIGRATED_KEY]: '1' }, apiFetch: async () => ({ initialized: true, orders: [ord] }) });
+  try {
+    await env.ctrl.load();
+    assert.ok(calls.includes('load'), 'the runs are read with the orders');
+
+    env.doc.getElementById('order-improve-btn').click();
+    assert.deepEqual(calls.at(-1), ['dialog', { kind: 'prompt', orderId: ord.id }]);
+
+    env.doc.querySelector('[data-orders-tab="improve"]').click();
+    const col = env.doc.getElementById('orders-detail-col');
+    assert.equal(col.children.length, 1);
+    assert.equal(col.children[0], view);
+    let replaced = 0;
+    const put = col.replaceChildren.bind(col);
+    col.replaceChildren = (...nodes) => {
+      replaced++;
+      put(...nodes);
+    };
+    env.ctrl.render();
+    assert.equal(replaced, 0, 'the same view is not put in again, so the focus stays');
+
+    const add = env.doc.getElementById('orders-new-btn');
+    assert.equal(add.disabled, false);
+    add.click();
+    assert.equal(calls.at(-1)[0], 'dialog');
+
+    env.ctrl.setWaitingRuns(2);
+    assert.match(env.doc.getElementById('orders-cnt-improve').textContent, /2/);
+    assert.equal(env.doc.getElementById('orders-cnt-improve').hidden, false);
+    env.ctrl.setWaitingRuns(0);
+    assert.equal(env.doc.getElementById('orders-cnt-improve').hidden, true);
+
+    env.ctrl.selectOrder(ord.id);
+    assert.ok(env.doc.getElementById('order-prompt-editor'), 'choosing an order shows it');
+    env.ctrl.showRuns();
+    assert.equal(col.children[0], view);
+    await new Promise((r) => setTimeout(r, 0)); // what the page put off
   } finally {
     env.cleanup();
   }
