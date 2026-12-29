@@ -351,6 +351,20 @@ Każde zdarzenie kanału to osobny zapis z fsync, więc zaległość 10 000 zdar
 - **A (zalecane):** nie: `WorldSelected` zostaje nazwą zdarzenia, a jego znaczenie to wybór świata profilu (publikowane na magistrali profilu, zapisane w jego dzienniku). Zmiana nazwy zmienia kontrakt zdarzenia i wymaga upcastera, a nic w zachowaniu na tym nie zyskuje.
 - B: nowy typ `ProfileWorldAssigned` z upcasterem ze starego (czystsza nazwa, koszt w kontrakcie i testach powtórki).
 
+### Q25. `workspace`, `installer` i `resume`: jedna instancja hosta czy po jednej na profil? *(pytanie dewelopera H5, 2026-12-29; bez odpowiedzi, czytane jako zalecane)*
+Q10 = A mówiło: współdzielone przez host, z `Scope` w każdym wywołaniu. W kodzie te trzy usługi po `Attach` trzymają magazyny profilu (rejestr projektów, misje, activity), więc nie są bezstanowe; współdzielenie przeciekałoby między profilami.
+- **A (zalecane):** po jednej instancji na `ProfileRuntime` (przeniesione z `HostRuntime`); `agentRefs` zostaje współdzielone (klucze to ULID misji, unikalne między profilami).
+- B: jedna instancja hosta i `Scope` w każdym wywołaniu (większa zmiana w trzech pakietach, wszystkie ich metody dostają scope).
+
+### Q26. Zdarzenia instancji (urządzenia, maszyny) w strumieniu SSE profili? *(pytanie dewelopera H5, 2026-12-29; bez odpowiedzi, czytane jako zalecane)*
+Dziś strumień panelu profilu domyślnego niesie też zdarzenia instancji (jak wtedy, gdy dzieliły dziennik z profilem).
+- **A (zalecane):** tylko profil domyślny dostaje je dalej; strumień innego profilu nigdy ich nie niesie (brak przecieku); strumień świadomy instancji później.
+- B: każdy profil tego użytkownika dostaje zdarzenia instancji (panel innego profilu widzi, że urządzenie dodano, ale to dane instancji, nie profilu).
+
+### Q27. Co dostaje profil inny niż domyślny w H5? *(pytanie dewelopera H5, 2026-12-29; bez odpowiedzi, czytane jako zalecane)*
+- **A (zalecane):** pełny zestaw modułów profilu, bez łącza maszyn, relay branches, udziału WebDAV, obserwatora folderów synchronizacji i kopii Obsidian (zostają przy profilu domyślnym do osobnej decyzji).
+- B: także łącze maszyn i WebDAV per profil (wymaga osobnych portów lub routingu po tokenie, krok (d)).
+
 ## Plan
 
 Three tracks that can run in parallel; each slice is TDD-sized (test first, one commit, `just gate`; `just race` for D4 to D6 and H3 to H8).
@@ -379,7 +393,7 @@ does not mean order inside a track beyond the stated prerequisites.
 | H2c (**built**, 2026-12-29: see Log) | Instance store for the `hub` project events and a small host bus; world selection as a profile event | (a) | H2b, M3 | device add and revoke survive restart; world of the default profile unchanged |
 | H3 (**built**, 2026-12-29: see Log) | `tenancy.Registry[*ProfileRuntime]` with the real opener; `CloseIdle` on a ticker owned by a `lifecycleUnit` in `cmd/agentinkd`; per-instance DuckDB `memory_limit` and threads | (b) | H2b | race test: acquire during idle close; a profile with an open stream is never closed; close order test; goroutine-leak test |
 | H4 (**built**, 2026-12-29: see Log) | Per-request scope: handlers take stores from the `ProfileRuntime` of the request; one `SSEBroker` per runtime; `/v1/events` per profile; `routes_scope` golden (each route is host, profile, instance or public) | (b) | H3 | route golden unchanged; a new route fails until it is classified |
-| H5 | `internal/accounts` (users, profiles, `profile.json`), `GET/POST /v1/profiles`; `404` for an unknown profile; isolation suite across two profiles | (c) | H4, M3 | suite G9; route golden shows only `/v1/profiles` |
+| H5 (in progress, 2026-12-29) | `internal/accounts` (users, profiles, `profile.json`), `GET/POST /v1/profiles`; `404` for an unknown profile; isolation suite across two profiles | (c) | H4, M3 | suite G9; route golden shows only `/v1/profiles` |
 | H6 | `client` tokens bound to user and profile: device record, `agentink-cli device add --profile`, `Bearer` stores the scope before `tenancy.Middleware`, the header can never widen it, the session `hello.profile` must match | (d) | H5 | a token of A cannot open B's channel or routes, revoke closes sockets |
 | H7 | Per-profile feed and channel: the session hub asks the `ProfileRuntime` for its activation and feed; revocation stays host-level | (e) | H6, D5 | two profiles, two devices each: events never cross; both survive a restart |
 
