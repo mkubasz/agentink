@@ -92,13 +92,14 @@ func routePatterns(t *testing.T) []string {
 
 	seen := map[string]bool{}
 	root := filepath.Join("..", "..", "internal")
-	machineDaemon := filepath.ToSlash(filepath.Join(root, "daemon")) // serves its own socket, not the hub
+	machineDaemon := filepath.ToSlash(filepath.Join(root, "daemon"))        // serves its own socket, not the hub
+	scopeTable := filepath.ToSlash(filepath.Join(root, "app", "scopegate")) // classifies routes, registers none
 
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
-		case d.IsDir() && filepath.ToSlash(path) == machineDaemon:
+		case d.IsDir() && (filepath.ToSlash(path) == machineDaemon || filepath.ToSlash(path) == scopeTable):
 			return filepath.SkipDir
 		case d.IsDir(), !strings.HasSuffix(path, ".go"), strings.HasSuffix(path, "_test.go"):
 			return nil

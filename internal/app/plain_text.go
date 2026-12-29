@@ -32,7 +32,7 @@ var agentTextRoutes = map[string]bool{
 func (a *App) webRoutes() http.Handler {
 	shown := httpapi.PlainText(a.webMux)
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return a.gate(a.webMux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := a.webMux.Handler(r); agentTextRoutes[pattern] {
 			shown.ServeHTTP(w, r)
 
@@ -40,5 +40,5 @@ func (a *App) webRoutes() http.Handler {
 		}
 
 		a.webMux.ServeHTTP(w, r)
-	})
+	}))
 }

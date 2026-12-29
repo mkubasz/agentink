@@ -788,12 +788,14 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
 	a.projectsModule.RegisterRoutes(mux)
 	a.inboxModule.RegisterRoutes(mux)
-	mux.Handle("GET /v1/events", a.sse)
+	mux.HandleFunc("GET /v1/events", a.serveEvents)
 	a.specflowModule.RegisterRoutes(mux)
 	a.agentsModule.RegisterRoutes(mux)
 }
 
-func (a *App) status(w http.ResponseWriter, _ *http.Request) {
+func (a *App) status(w http.ResponseWriter, r *http.Request) {
+	rt := a.profileOf(r)
+
 	summaries := a.agentProfiles.Summaries()
 	if a.stewardVault != nil {
 		if overrides := a.stewardVault.ProfileWorkflows(); len(overrides) > 0 {
@@ -807,7 +809,7 @@ func (a *App) status(w http.ResponseWriter, _ *http.Request) {
 
 	httpapi.WriteJSON(w, http.StatusOK, api.Status{
 		Version: a.version, DataDir: a.cfg.DataDir, Render: a.render, WebDAV: a.webdavURL,
-		HTTP: a.httpURL, Projects: len(a.registry.List()), OpenQuestions: a.inbox.Open(),
+		HTTP: a.httpURL, Projects: len(rt.registry.List()), OpenQuestions: rt.inbox.Open(),
 		AgentLaunchEnabled: a.cfg.EnableAgentLaunch,
 		MaxActiveMissions:  a.maxActiveMissions(),
 		AgentProfiles:      summaries,
@@ -816,7 +818,7 @@ func (a *App) status(w http.ResponseWriter, _ *http.Request) {
 
 // Handler is the daemon's Unix-socket HTTP API (includes /v1/devices*).
 func (a *App) Handler() http.Handler {
-	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.mux))
+	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.gate(a.mux, a.mux)))
 }
 
 // WebHandler is the hardened loopback TCP handler (the shared API, excluding
