@@ -328,7 +328,7 @@ test-one package name:
 
 # The whole loop with the real slices so far and stand-ins for the rest (spec 1.7).
 e2e: build
-    {{go}} test ./e2e/ -count=1 -tags e2e -v -run TestE2E 2>&1 | tail -20
+    {{go}} test ./e2e/ -count=1 -tags e2e -v -run TestE2E 2>&1 | tee "${TMPDIR:-/tmp}/agentink-e2e.log" | grep -E '^ *--- |_test\.go:[0-9]+:|^(ok|FAIL|panic)'
 
 # Sync the worker's Python environment.
 worker:
@@ -733,17 +733,17 @@ qa-checks port="18093": build
 qa-improve port="18093": build
     STANDIN_SECONDS=2 e2e/improve_stand_ins.sh "{{port}}"
 
-# Free: the same two runs as smoke-improve-live with stand-ins for the models, then what would be sent from your own hub.
-smoke-improve-rehearsal hub=improve_hub: build
+# Free: the same two runs as smoke-improve-live with stand-ins for the models, then what would be sent from your own hub for an open spec.
+smoke-improve-rehearsal spec hub=improve_hub: build
     echo "=== with stand-ins, in an isolated hub"
     e2e/improve_stand_ins.sh 18094 python3 e2e/improve_smoke.py --hub http://127.0.0.1:18094 --project shop --spec SHP-22 --send --yes
     echo && echo "=== what smoke-improve-live would send"
-    python3 e2e/improve_smoke.py --hub "{{hub}}" --project agentink --spec INK-2
+    python3 e2e/improve_smoke.py --hub "{{hub}}" --project agentink --spec "{{spec}}"
 
-# Owner-started, paid: improves INK-2's spec with the strategy from Settings, then checks the judge on the decisions kept from it. Accepts nothing.
-smoke-improve-live hub=improve_hub:
-    mkdir -p .data/qa/INK-2
-    python3 -u e2e/improve_smoke.py --hub "{{hub}}" --project agentink --spec INK-2 --send | tee ".data/qa/INK-2/smoke-improve-live-$(date +%Y%m%d-%H%M%S).txt"
+# Owner-started, paid: improves an open spec with the strategy from Settings, then checks the judge on the decisions kept from it. Accepts nothing.
+smoke-improve-live spec hub=improve_hub:
+    mkdir -p ".data/qa/{{spec}}"
+    python3 -u e2e/improve_smoke.py --hub "{{hub}}" --project agentink --spec "{{spec}}" --send 2>&1 | tee ".data/qa/{{spec}}/smoke-improve-live-$(date +%Y%m%d-%H%M%S).txt"
 
 # --- Kubernetes: k3d / k3s / k8s (ADR 0027, deploy/k8s/README.md) ---
 

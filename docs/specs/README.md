@@ -77,12 +77,22 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
   (an OCR model or live agent CLI behind an API — the owner starts it). A row on a device or a
   paid model is never green from a stand-in. Hand a paid or device row to the
   owner as one `just` recipe (with a free rehearsal that spends nothing before
-  any paid call) whenever feasible, never a multi-step manual procedure. Store
+  any paid call) whenever feasible, never a multi-step manual procedure.
+  Before the owner gets such a recipe, run it whole with stand-ins, once green and once red: it
+  checks every clause of the row's Behaviour and compares the state before and after. The row turns
+  green only from the recipe's evidence file; the question offers to open a tab with the command,
+  never the result as an option (INK-27: `smoke-worktree-claude` blamed the mission for `.serena/`
+  from the owner's own session, and the owner picked the recommended "I ran it, it passed" when no
+  run existed). Store
   bounded, redacted QA evidence that needs to survive a reboot under
   `.data/qa/<spec>/` (gitignored), never only in `/tmp`.
 - **Guards (INK-2):** `.agentink/workflow.json` asks for an accepted plan before Developer and for
   current results before QA and Done. Run gate rows with `ink check run <ID> <row>…`, never beside it,
   so that the hub has the result; `docs/` does not make a result stale.
+  When a row waits for the owner's word, the question gives the way to it: panel → Board →
+  double-click the spec's card → the row → "Give my own result" → "It works" or "It does not work",
+  with a reason; and it says to reload a panel tab opened before `inkd` was last restarted (INK-2:
+  the owner asked where, and an old tab showed the old Orders).
 - **Commit:** Conventional Commits (`feat(inbox): …`, `docs(adr): …`,
   `test(platform): …`), one slice per commit series. No hooks are installed
   yet; `git log` is the audit log. The close fast-forwards local `main` to the
