@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -119,6 +120,9 @@ func NewLogger(w io.Writer, level slog.Level, format string) *slog.Logger {
 	return slog.New(slog.NewTextHandler(w, opts))
 }
 
+// duckSize is the shape of a DuckDB memory size; it is repeated here so config does not import the index.
+var duckSize = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?\s?(B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$`)
+
 // Validate enforces boot-time configuration invariants before the daemon binds
 // listeners or accepts traffic. Zero-value Config{} stays valid for tests.
 func (c Config) Validate() error {
@@ -132,6 +136,18 @@ func (c Config) Validate() error {
 
 	if c.MigrateBackupDir != "" && c.DataDir != "" && pathInside(c.DataDir, c.MigrateBackupDir) {
 		errs = append(errs, fmt.Errorf("config: migrate-backup-dir %q is the data directory or inside it", c.MigrateBackupDir))
+	}
+
+	if c.ProfileIdle < 0 {
+		errs = append(errs, fmt.Errorf("config: profile-idle must be non-negative (got %s)", c.ProfileIdle))
+	}
+
+	if c.DuckMemoryLimit != "" && !duckSize.MatchString(c.DuckMemoryLimit) {
+		errs = append(errs, fmt.Errorf("config: duckdb-memory-limit %q: want a number and a unit such as 512MB or 1GiB", c.DuckMemoryLimit))
+	}
+
+	if c.DuckThreads < 0 {
+		errs = append(errs, fmt.Errorf("config: duckdb-threads must be non-negative (got %d)", c.DuckThreads))
 	}
 
 	if c.MaxActiveMissions < 0 {

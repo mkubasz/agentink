@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -497,5 +498,42 @@ func assertIndexMissionQuestionsDeliveryError(t *testing.T, idx *duckindex.Index
 
 	if len(resumeQs) != 1 || resumeQs[0].DeliveryError != wantErr || resumeQs[0].DeliveryFailedAt == nil {
 		t.Fatalf("QueryMissionQuestions = %+v, want q2 with delivery_error", resumeQs)
+	}
+}
+
+func TestOpenWith_AppliesMemoryLimitAndThreads(t *testing.T) {
+	t.Parallel()
+
+	idx, err := duckindex.OpenWith(t.Context(), filepath.Join(t.TempDir(), "index.duckdb"), nil, duckindex.Limits{MemoryLimit: "256MB", Threads: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = idx.Close() })
+
+	threads, err := idx.Setting(t.Context(), "threads")
+	if err != nil || threads != "2" {
+		t.Fatalf("threads = %q, %v; want 2", threads, err)
+	}
+
+	mem, err := idx.Setting(t.Context(), "memory_limit")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// DuckDB reports 256MB as 244.1 MiB; anything near that proves the limit, not the RAM-share default.
+	if !strings.Contains(mem, "MiB") {
+		t.Fatalf("memory_limit = %q, want about 244 MiB", mem)
+	}
+}
+
+func TestOpenWith_RefusesAMemoryLimitThatIsNotASize(t *testing.T) {
+	t.Parallel()
+
+	for _, bad := range []string{"1GB'; DROP TABLE x; --", "lots", "-1MB", "10"} {
+		_, err := duckindex.OpenWith(t.Context(), filepath.Join(t.TempDir(), "index.duckdb"), nil, duckindex.Limits{MemoryLimit: bad})
+		if err == nil {
+			t.Errorf("memory limit %q was accepted", bad)
+		}
 	}
 }
