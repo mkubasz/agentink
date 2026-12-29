@@ -44,6 +44,8 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0040](0040-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
 | [0041](0041-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
 | [0042](0042-linux-installers.md) | Linux packages and service ownership | proposed |
+| [0043](0043-kmp-android-ios-client-foundation.md) | Kotlin Multiplatform, Android, and iOS client foundation under `mobile/` | accepted |
+| [0044](0044-tablet-only-adaptive-navigation-shell.md) | Tablet-only (`>= 7"`) adaptive navigation shell for Android | accepted |
 
 ## Template
 

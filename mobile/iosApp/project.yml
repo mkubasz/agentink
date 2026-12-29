@@ -1,0 +1,74 @@
+name: AgentInk
+options:
+  bundleIdPrefix: dev.agentink.ios
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+    INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+packages:
+  AgentInk:
+    path: Packages/AgentInk
+aggregateTargets:
+  SharedFramework:
+    targets: []
+    settings:
+      base:
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    buildScripts:
+      - name: Build Shared.xcframework with Gradle
+        script: '"$SRCROOT/build-shared-framework.sh" "$CONFIGURATION" "$PLATFORM_NAME"'
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/Packages/AgentInk/Frameworks/Shared.xcframework
+targets:
+  AgentInk:
+    type: application
+    platform: iOS
+    sources: [App/Sources]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.agentink.ios
+        TARGETED_DEVICE_FAMILY: "2"
+        INFOPLIST_KEY_CFBundleDisplayName: AgentInk
+    dependencies:
+      - target: SharedFramework
+      - package: AgentInk
+        products: [ProvidersCore, ProvidersTablet, UIComponents, HubConnection]
+  AgentInkUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.agentink.ios.uitests
+        TARGETED_DEVICE_FAMILY: "2"
+        TEST_TARGET_NAME: AgentInk
+    dependencies:
+      - target: AgentInk
+schemes:
+  AgentInk:
+    build:
+      targets:
+        AgentInk: all
+      preActions:
+        - name: Build Shared.xcframework before Xcode plans the build
+          settingsTarget: AgentInk
+          script: '"$SRCROOT/build-shared-framework.sh" "$CONFIGURATION" "$PLATFORM_NAME"'
+    test:
+      targets: [AgentInkUITests]
