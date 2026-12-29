@@ -60,7 +60,8 @@ type Options struct {
 	QueueEnabled      bool
 	MaxQueueSize      int
 	LaunchConcurrency int
-	DataDir           string
+	DataDir           string // the hub's data folder: no mission folder is reported inside it
+	MissionsDir       string // where a mission with no folder works (a profile's missions/); default <DataDir>/missions
 	Now               func() time.Time
 	// Modules describes the project's marked modules for the prompt; nil adds
 	// nothing.
@@ -87,6 +88,7 @@ type Handler struct {
 	maxQueueSize int
 	launchSem    chan struct{}
 	dataDir      string
+	missionsDir  string
 	now          func() time.Time
 	modules      func(ctx context.Context, project string) agentprofiles.ModuleContext
 	hosts        *Hosts
@@ -152,6 +154,7 @@ func New(opts Options) *Handler {
 		maxQueueSize: maxQueueSize,
 		launchSem:    make(chan struct{}, launchConc),
 		dataDir:      opts.DataDir,
+		missionsDir:  opts.MissionsDir,
 		now:          now,
 		modules:      opts.Modules,
 		hosts:        opts.Hosts,
@@ -173,6 +176,19 @@ func New(opts Options) *Handler {
 	}
 
 	return h
+}
+
+// defaultMissionsDir is the folder of a mission that names none, or "" when there is none.
+func (h *Handler) defaultMissionsDir() string {
+	if strings.TrimSpace(h.missionsDir) != "" {
+		return h.missionsDir
+	}
+
+	if strings.TrimSpace(h.dataDir) != "" {
+		return filepath.Join(h.dataDir, "missions")
+	}
+
+	return ""
 }
 
 // Preview resolves matched skills/docs, warnings, read-first preamble, and CLI
@@ -867,8 +883,7 @@ func (h *Handler) resolveTarget(projectSlug, requestedCwd string, createDefault 
 		return proj, proj.Path, nil
 	}
 
-	if strings.TrimSpace(h.dataDir) != "" {
-		dir := filepath.Join(h.dataDir, "missions")
+	if dir := h.defaultMissionsDir(); dir != "" {
 		if createDefault {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return api.Project{}, "", fmt.Errorf("%w: %w", agentruntime.ErrInvalidCwd, err)

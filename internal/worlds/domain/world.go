@@ -78,6 +78,23 @@ func NewSelection() *Selection {
 	return &Selection{cur: Current{World: DefaultWorld}}
 }
 
+// Seed makes world the active one while no WorldSelected event has been seen: the profile's
+// profile.json holds the world a migration derived from the old log (INK-69, Q13). Any event
+// applied before or after wins over a seed. An unknown world is ignored.
+func (s *Selection) Seed(world string) {
+	id, ok := Normalize(world)
+	if !ok || world == "" {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cur.SelectedAt.IsZero() {
+		s.cur.World = id
+	}
+}
+
 // Current returns the active world.
 func (s *Selection) Current() Current {
 	s.mu.RLock()

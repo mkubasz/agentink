@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/layout"
 	"github.com/mkubasz/agentink/internal/platform/migrate"
@@ -265,5 +266,38 @@ func TestReadFileErrors(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, c.want)
 			}
 		})
+	}
+}
+
+func TestProfile_RecordRoundTripAndMissing(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	p, err := layout.NewProfile(dir, tenancy.DefaultScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.ReadRecord(); !errors.Is(err, layout.ErrProfileNotFound) {
+		t.Fatalf("a missing profile.json = %v, want ErrProfileNotFound", err)
+	}
+
+	if _, err := os.Stat(p.Dir()); err == nil {
+		t.Fatal("reading a missing profile created its directory")
+	}
+
+	want := p.NewRecord("01JBQ4P9V7G3ZK8XW2M5N6C7D1", "forest", time.Date(2026, 12, 29, 1, 2, 3, 0, time.UTC))
+	if err := p.WriteRecord(want); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := p.ReadRecord()
+	if err != nil || got != want {
+		t.Fatalf("round trip = %+v, %v; want %+v", got, err, want)
+	}
+
+	if want.Slug != "default" || want.User != "owner" || want.Home != "instance" || want.SchemaVersion != 1 {
+		t.Fatalf("record fields = %+v", want)
 	}
 }
