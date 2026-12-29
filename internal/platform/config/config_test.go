@@ -185,13 +185,15 @@ func TestResolve_ProfileIdleAndDuckBudget(t *testing.T) {
 		t.Fatalf("from the environment: %+v, %v", cfg, err)
 	}
 
-	if cfg, err = get(map[string]string{config.EnvProfileIdle: "off"}); err != nil || cfg.ProfileIdle != 0 {
+	if cfg, err = get(map[string]string{config.EnvProfileIdle: defaultOff}); err != nil || cfg.ProfileIdle != 0 {
 		t.Fatalf("off: %v, %v", cfg.ProfileIdle, err)
 	}
 
 	for _, env := range []map[string]string{
-		{config.EnvProfileIdle: "soon"}, {config.EnvProfileIdle: "-1m"},
-		{config.EnvDuckThreads: "0"}, {config.EnvDuckMemoryLimit: "1GB'; --"},
+		{config.EnvProfileIdle: "soon"},
+		{config.EnvProfileIdle: "-1m"},
+		{config.EnvDuckThreads: "0"},
+		{config.EnvDuckMemoryLimit: "1GB'; --"},
 	} {
 		if _, err := get(env); err == nil {
 			t.Errorf("%v was accepted", env)

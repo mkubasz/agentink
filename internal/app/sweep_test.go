@@ -54,7 +54,7 @@ func TestClose_StopsWorkersAndModulesBeforeTheProfileAndTheInstanceLast(t *testi
 
 // A hub that is opened and closed leaves no goroutine behind (a leak would grow with every idle
 // close and reopen of a profile). It is not parallel: the count must not move under it.
-func TestApp_CloseLeavesNoGoroutines(t *testing.T) {
+func TestApp_CloseLeavesNoGoroutines(t *testing.T) { //nolint:paralleltest // the goroutine count must not move under it
 	cycle := func() {
 		a, err := New(config.Config{DataDir: t.TempDir()}, "test", nil)
 		if err != nil {
@@ -195,10 +195,18 @@ func TestProfileRuntime_IdleCloseSparesAMissionAndReopensWithItsState(t *testing
 		t.Fatal("the closed runtime was handed out again")
 	}
 
+	if seen := countEvent(t, reopened.store, probe.ID); seen != 1 {
+		t.Fatalf("the reopened profile holds the event %d times, want its state back once", seen)
+	}
+}
+
+func countEvent(t *testing.T, store *eventlog.Store, id string) int {
+	t.Helper()
+
 	seen := 0
 
-	if err := reopened.store.ReplayAll(func(e eventlog.Envelope) error {
-		if e.ID == probe.ID {
+	if err := store.ReplayAll(func(e eventlog.Envelope) error {
+		if e.ID == id {
 			seen++
 		}
 
@@ -207,7 +215,5 @@ func TestProfileRuntime_IdleCloseSparesAMissionAndReopensWithItsState(t *testing
 		t.Fatal(err)
 	}
 
-	if seen != 1 {
-		t.Fatalf("the reopened profile holds the event %d times, want its state back once", seen)
-	}
+	return seen
 }

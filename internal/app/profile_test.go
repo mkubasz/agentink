@@ -13,6 +13,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
 
+const ownerUser = "owner"
+
 func TestProfileOpener_OpensTheDefaultProfileInItsLayoutDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -28,18 +30,9 @@ func TestProfileOpener_OpensTheDefaultProfileInItsLayoutDirectory(t *testing.T) 
 		t.Fatalf("default profile is missing its stores: %+v", p)
 	}
 
-	want := filepath.Join(dir, "users", "owner", "profiles", "default")
-	if p.profilePaths.Dir() != want {
-		t.Fatalf("profile dir = %s, want %s", p.profilePaths.Dir(), want)
-	}
+	assertDefaultProfileFiles(t, dir, p)
 
-	for _, f := range []string{"profile.json", "index.duckdb"} {
-		if _, err := os.Stat(filepath.Join(want, f)); err != nil {
-			t.Errorf("%s: %v", f, err)
-		}
-	}
-
-	if p.record.Slug != "default" || p.record.User != "owner" || p.record.World == "" {
+	if p.record.Slug != "default" || p.record.User != ownerUser || p.record.World == "" {
 		t.Fatalf("record = %+v", p.record)
 	}
 
@@ -52,6 +45,21 @@ func TestProfileOpener_OpensTheDefaultProfileInItsLayoutDirectory(t *testing.T) 
 	}
 }
 
+func assertDefaultProfileFiles(t *testing.T, dir string, p *ProfileRuntime) {
+	t.Helper()
+
+	want := filepath.Join(dir, "users", ownerUser, "profiles", "default")
+	if p.profilePaths.Dir() != want {
+		t.Fatalf("profile dir = %s, want %s", p.profilePaths.Dir(), want)
+	}
+
+	for _, f := range []string{"profile.json", "index.duckdb"} {
+		if _, err := os.Stat(filepath.Join(want, f)); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+}
+
 // Q9 = A: an open never creates a profile, and says so with ErrProfileNotFound.
 func TestProfileOpener_AnUnknownProfileIsNotFoundAndNothingIsCreated(t *testing.T) {
 	t.Parallel()
@@ -59,7 +67,7 @@ func TestProfileOpener_AnUnknownProfileIsNotFoundAndNothingIsCreated(t *testing.
 	dir := t.TempDir()
 	open := profileOpener(config.Config{DataDir: dir}, slog.New(slog.DiscardHandler))
 
-	_, err := open(context.Background(), tenancy.Scope{User: "owner", Profile: "ghost"})
+	_, err := open(context.Background(), tenancy.Scope{User: ownerUser, Profile: "ghost"})
 	if !errors.Is(err, ErrProfileNotFound) {
 		t.Fatalf("err = %v, want ErrProfileNotFound", err)
 	}
@@ -68,7 +76,7 @@ func TestProfileOpener_AnUnknownProfileIsNotFoundAndNothingIsCreated(t *testing.
 		t.Fatalf("an open created %d entries in the data directory", len(entries))
 	}
 
-	if _, err := open(context.Background(), tenancy.Scope{User: "owner", Profile: "../x"}); !errors.Is(err, tenancy.ErrInvalidScope) {
+	if _, err := open(context.Background(), tenancy.Scope{User: ownerUser, Profile: "../x"}); !errors.Is(err, tenancy.ErrInvalidScope) {
 		t.Fatalf("an invalid scope = %v, want ErrInvalidScope", err)
 	}
 }
@@ -78,7 +86,7 @@ func TestProfileOpener_AnExistingSecondProfileIsNotComposedYet(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	scope := tenancy.Scope{User: "owner", Profile: "work"}
+	scope := tenancy.Scope{User: ownerUser, Profile: "work"}
 
 	paths, err := layout.NewProfile(dir, scope)
 	if err != nil {

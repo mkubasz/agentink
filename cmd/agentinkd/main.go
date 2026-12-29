@@ -166,17 +166,8 @@ func parseIdle(raw string) (time.Duration, error) {
 	return d, nil
 }
 
-func applyFlags(cfg *config.Config, f daemonFlags) {
-	applyListenFlags(cfg, f)
-
-	if f.webSocket != "" {
-		cfg.WebSocketPath = strings.TrimSpace(f.webSocket)
-	}
-
-	if f.render != "" {
-		cfg.RenderOff = strings.EqualFold(strings.TrimSpace(f.render), config.RenderOff)
-	}
-
+// applyLayoutFlags applies the flags about the data layout and the profile runtimes.
+func applyLayoutFlags(cfg *config.Config, f daemonFlags) {
 	if f.migrateOnStart != "" {
 		cfg.MigrateOnStart = strings.ToLower(strings.TrimSpace(f.migrateOnStart))
 	}
@@ -192,6 +183,20 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 	if f.autoMigrate != "" {
 		cfg.AutoMigrate = strings.ToLower(strings.TrimSpace(f.autoMigrate))
 	}
+}
+
+func applyFlags(cfg *config.Config, f daemonFlags) {
+	applyListenFlags(cfg, f)
+
+	if f.webSocket != "" {
+		cfg.WebSocketPath = strings.TrimSpace(f.webSocket)
+	}
+
+	if f.render != "" {
+		cfg.RenderOff = strings.EqualFold(strings.TrimSpace(f.render), config.RenderOff)
+	}
+
+	applyLayoutFlags(cfg, f)
 
 	if f.obsidianBackup != "" {
 		cfg.ObsidianBackup = strings.ToLower(strings.TrimSpace(f.obsidianBackup))
