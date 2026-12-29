@@ -9,11 +9,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/mkubasz/agentink/desktop/shell/uiserver"
 	"github.com/mkubasz/agentink/internal/app"
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -103,7 +105,7 @@ func TestE2E_OrdersAndPlans(t *testing.T) {
 
 	mustRun(t, inkCmd(ink, "project", "add", repo, "--slug", e2eOrdersProjectSlug, "--orchestrator", "rex", "--type", "go"), env, repo)
 
-	assertOrdersPlansWebAssets(t, webURL)
+	assertOrdersPlansWebAssets(t)
 	assertOrdersE2EFlow(t, a, dataDir, socket, webURL)
 
 	createdHash, dogfoodHash := assertBasePlansE2EFlow(t, repo, webURL)
@@ -143,8 +145,16 @@ func seedOrdersPlansRepo(t *testing.T, repo string) {
 	}
 }
 
-func assertOrdersPlansWebAssets(t *testing.T, webURL string) {
+// assertOrdersPlansWebAssets checks the UI assets as the desktop shell serves them (INK-54, ADR 0057);
+// the hub itself serves no UI. The shell's handler needs a hub socket only for /v1/ proxying, which
+// these asset routes never reach.
+func assertOrdersPlansWebAssets(t *testing.T) {
 	t.Helper()
+
+	shell := httptest.NewServer(uiserver.Handler(uiserver.Options{HubSocket: filepath.Join(t.TempDir(), "unused.sock")}))
+	t.Cleanup(shell.Close)
+
+	webURL := shell.URL
 
 	assets := []struct {
 		path          string
