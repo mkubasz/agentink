@@ -269,7 +269,7 @@ func firstStop(t *testing.T, s hostpb.HostLink_CommandsClient) string {
 func (h *hostHub) age(t *testing.T, by time.Duration) {
 	t.Helper()
 
-	dir := filepath.Join(h.dataDir, "hosts", "links", hostName, "commands")
+	dir := instancePath(h.dataDir, "hosts", "links", hostName, "commands")
 
 	files, err := os.ReadDir(dir)
 	if err != nil || len(files) == 0 {

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/mkubasz/agentink/desktop/shell/hubstart"
 	"github.com/mkubasz/agentink/internal/app"
@@ -59,6 +60,8 @@ type daemonFlags struct {
 	migrateOnStart    string
 	autoMigrate       string
 	migrateBackupDir  string
+	profileIdle       time.Duration
+	profileIdleSet    bool
 	obsidianVault     string
 	obsidianBin       string
 	rexBin            string
@@ -100,6 +103,12 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.migrateOnStart, "migrate-on-start", "", "check the data directory layout at start: on or off (default $"+config.EnvMigrateOnStart+" or off until the hub reads the new layout, INK-69 H3 and H4)")
 	fs.StringVar(&f.autoMigrate, "auto-migrate", "", "with --migrate-on-start on: migrate the old layout (on) or refuse to start and name agentink-cli instance migrate (off) (default $"+config.EnvAutoMigrate+" or on)")
 	fs.StringVar(&f.migrateBackupDir, "migrate-backup-dir", "", "directory for the pre-migration backups (default $"+config.EnvMigrateBackupDir+" or <data>.backup beside the data directory; never inside it)")
+	fs.Func("profile-idle", "close a profile runtime nothing has used for this long, e.g. 15m; 0 or off never (default $"+config.EnvProfileIdle+" or 15m)", func(raw string) error {
+		d, err := parseIdle(raw)
+		f.profileIdle, f.profileIdleSet = d, err == nil
+
+		return err
+	})
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
 	fs.StringVar(&f.obsidianVault, "obsidian-vault", "", "Obsidian vault name for backups (default $"+config.EnvObsidianVault+" or Manager)")
 	fs.StringVar(&f.obsidianBin, "obsidian-bin", "", "override obsidian CLI binary path (default $"+config.EnvObsidianBin+")")
@@ -142,6 +151,21 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	return f, nil
 }
 
+// parseIdle reads --profile-idle: a duration, or 0 and off for never.
+func parseIdle(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if strings.EqualFold(raw, "off") {
+		return 0, nil
+	}
+
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid duration %q: want 15m, 0 or off", raw)
+	}
+
+	return d, nil
+}
+
 func applyFlags(cfg *config.Config, f daemonFlags) {
 	applyListenFlags(cfg, f)
 
@@ -155,6 +179,10 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.migrateOnStart != "" {
 		cfg.MigrateOnStart = strings.ToLower(strings.TrimSpace(f.migrateOnStart))
+	}
+
+	if f.profileIdleSet {
+		cfg.ProfileIdle = f.profileIdle
 	}
 
 	if f.migrateBackupDir != "" {
@@ -513,6 +541,7 @@ func serveAll(ctx context.Context, listeners []boundListener, a *app.App, logger
 	}
 
 	units = append(units, watchWorkerUnit(ctx, "specs-watch", a.WatchSpecs))
+	units = append(units, watchWorkerUnit(ctx, "profile-idle", a.SweepIdle))
 
 	closers := []func(context.Context) error{
 		func(context.Context) error { return a.Close() },

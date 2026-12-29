@@ -18,6 +18,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/layout"
 	"github.com/mkubasz/agentink/internal/platform/session"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
@@ -34,14 +35,17 @@ type HostRuntime struct {
 	version string
 	logger  *slog.Logger
 
+	onClose func(step string) // tests only: records the order Close stops things in
+
 	closeOnce sync.Once
 	closeErr  error
 
 	// instance is the log of the instance (INK-69 H2c): the hub project's devices and
 	// machines, shared by every profile, and hostBus is its small bus. The projections of
 	// devices and hosts are subscribed to hostBus; a profile's bus never carries them.
-	instance *eventlog.Store
-	hostBus  *bus.Bus
+	instancePaths layout.Instance
+	instance      *eventlog.Store
+	hostBus       *bus.Bus
 
 	mux       *http.ServeMux
 	webMux    *http.ServeMux

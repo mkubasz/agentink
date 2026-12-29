@@ -296,7 +296,7 @@ func exercisePlansFlow(t *testing.T, h http.Handler) {
 func assertOrdersAndPlansSurvivedRestart(t *testing.T, dataDir string) {
 	t.Helper()
 
-	info, err := os.Stat(filepath.Join(dataDir, "orders.json"))
+	info, err := os.Stat(profilePath(dataDir, "orders.json"))
 	if err != nil {
 		t.Fatalf("stat orders.json: %v", err)
 	}

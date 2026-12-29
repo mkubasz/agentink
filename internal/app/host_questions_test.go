@@ -417,7 +417,7 @@ func TestDeliverAnswer_HostAnswerGoesOnceOverRestarts(t *testing.T) {
 func confirmedOffline(t *testing.T, dataDir, q, words string) {
 	t.Helper()
 
-	store, err := eventlog.OpenStore(dataDir)
+	store, err := eventlog.OpenStore(profilePath(dataDir))
 	if err != nil {
 		t.Fatal(err)
 	}

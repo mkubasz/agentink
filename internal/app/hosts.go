@@ -43,7 +43,7 @@ func (a *App) wireHosts() error {
 	}
 
 	link, err := hostlink.New(hostlink.Config{
-		Hosts: a.hosts, Dir: filepath.Join(a.cfg.DataDir, "hosts", "links"), Sinks: a.hostSinks(), Settled: a.settleHostCommand, Listed: a.compareHost,
+		Hosts: a.hosts, Dir: filepath.Join(a.instancePaths.Hosts(), "links"), Sinks: a.hostSinks(), Settled: a.settleHostCommand, Listed: a.compareHost,
 		Connected: connected, Logger: a.logger,
 	})
 	if err != nil {

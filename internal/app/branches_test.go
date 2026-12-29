@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -144,7 +143,7 @@ func TestBranch_OffWithoutHostPort(t *testing.T) {
 				t.Fatalf("a branch item: %+v, %v", out, err)
 			}
 
-			if _, err := os.Stat(filepath.Join(dir, "hosts", "branches")); !os.IsNotExist(err) {
+			if _, err := os.Stat(instancePath(dir, "hosts", "branches")); !os.IsNotExist(err) {
 				t.Fatalf("records: %v", err)
 			}
 		})

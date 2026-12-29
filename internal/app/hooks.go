@@ -30,9 +30,9 @@ const (
 
 // wireActivity builds the per-mission activity store and its slice (ADR 0016).
 func (a *App) wireActivity() {
-	a.activity = activitylog.New(a.cfg.DataDir)
+	a.activity = activitylog.New(a.profilePaths.Dir())
 	a.workspace.Attach(workspace.Deps{
-		DataDir: a.cfg.DataDir, Registry: a.registry, Modules: a.modules, Missions: a.missions, Reviews: a.reviews,
+		DataDir: a.profilePaths.Dir(), Registry: a.registry, Modules: a.modules, Missions: a.missions, Reviews: a.reviews,
 		Activity: a.activity, Specs: a.specstore, Logger: a.logger,
 	})
 	a.activityLive = httpapi.NewSSEBroker()
@@ -101,14 +101,14 @@ func (a *App) observe(rt runtime.Runtime) runtime.Runtime {
 		return rt
 	}
 
-	settings, err := writeHooksFile(filepath.Join(a.cfg.DataDir, "hooks", claudeSettingsFile), observed.ClaudeHookSettings())
+	settings, err := writeHooksFile(filepath.Join(a.instancePaths.Hooks(), claudeSettingsFile), observed.ClaudeHookSettings())
 	if err != nil {
 		a.logger.Warn("mission activity off for claude: hooks file", "err", err)
 
 		settings = ""
 	}
 
-	piExt, err := writeHooksFile(filepath.Join(a.cfg.DataDir, "hooks", piExtensionFile), observed.PiHookExtension())
+	piExt, err := writeHooksFile(filepath.Join(a.instancePaths.Hooks(), piExtensionFile), observed.PiHookExtension())
 	if err != nil {
 		a.logger.Warn("mission activity off for pi: hooks extension", "err", err)
 

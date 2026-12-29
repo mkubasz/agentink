@@ -17,6 +17,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/layout"
 	"github.com/mkubasz/agentink/internal/platform/redact"
 	"github.com/mkubasz/agentink/internal/platform/textclip"
 )
@@ -98,7 +99,7 @@ func RunAdapter(args []string, socketFlag string, stdin io.Reader, stdout io.Wri
 		}
 	}
 
-	recs := hookPrelude(provider, payload, cfg.DataDir, meta.SessionID, redactor)
+	recs := hookPrelude(provider, payload, layout.NewInstance(cfg.DataDir).Dir(), meta.SessionID, redactor) // hook state lives in instance/hooks
 	if !wordsOnly {
 		recs = append(recs, rec)
 	}

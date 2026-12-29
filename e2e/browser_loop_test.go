@@ -387,7 +387,7 @@ func assertAnsweredTab(t *testing.T, webURL, qID string) {
 func assertDuckDBDeleteAndRebuild(t *testing.T, dataDir, qID string) {
 	t.Helper()
 
-	dbPath := filepath.Join(dataDir, "hub.duckdb")
+	dbPath := profilePath(dataDir, "index.duckdb")
 	_ = os.Remove(dbPath)
 	_ = os.Remove(dbPath + ".wal")
 

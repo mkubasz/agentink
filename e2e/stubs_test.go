@@ -160,7 +160,7 @@ func specPathOf(t *testing.T, a *app.App, e eventlog.Envelope) string {
 		projectPath string
 	)
 
-	_, _ = eventlog.Read(filepath.Join(a.DataDir(), "projects", e.Project, "events.jsonl"), func(x eventlog.Envelope) error {
+	_, _ = eventlog.Read(profilePath(a.DataDir(), "projects", e.Project, "events.jsonl"), func(x eventlog.Envelope) error {
 		switch x.Type {
 		case "ProjectRegistered":
 			var d struct {

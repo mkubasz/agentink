@@ -63,7 +63,7 @@ func TestScoutLaunchGetsActivityHooks(t *testing.T) {
 
 	assertScoutLaunchCommands(t, spy.got, cfg, expedition)
 	assertHookFileContains(t, filepath.Join(cwd, ".agents", "hooks.json"), " hook agy")
-	assertHookFileContains(t, filepath.Join(cfg.DataDir, "hooks", "pi-agentink-hook.js"), "agentink-managed-pi-hook")
+	assertHookFileContains(t, instancePath(cfg.DataDir, "hooks", "pi-agentink-hook.js"), "agentink-managed-pi-hook")
 }
 
 func assertScoutLaunchCommands(t *testing.T, got []runtime.LaunchRequest, cfg config.Config, expedition string) {

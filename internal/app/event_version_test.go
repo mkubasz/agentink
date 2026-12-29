@@ -18,7 +18,7 @@ func TestApp_RefusesFutureSchemaVersionAndLeavesLogUntouched(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	logDir := filepath.Join(dir, "projects", "demo")
+	logDir := profilePath(dir, "projects", "demo")
 
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		t.Fatal(err)

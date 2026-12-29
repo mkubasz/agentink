@@ -402,7 +402,7 @@ func assertINK4MissionDispatchAndStop(t *testing.T, ink string, env []string, bu
 func assertINK4DuckDBRebuild(t *testing.T, dataDir, missionID string) {
 	t.Helper()
 
-	dbPath := filepath.Join(dataDir, "hub.duckdb")
+	dbPath := profilePath(dataDir, "index.duckdb")
 	if err := os.Remove(dbPath); err != nil && !os.IsNotExist(err) {
 		t.Fatalf("remove hub.duckdb: %v", err)
 	}

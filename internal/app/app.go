@@ -86,6 +86,10 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	if err := ensureLayout(cfg.DataDir); err != nil {
+		return nil, err
+	}
+
 	host, err := newHostRuntime(cfg, version, logger)
 	if err != nil {
 		return nil, err
@@ -94,6 +98,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	// The profile is opened through the registry like any other will be (slice H3);
 	// the hub holds its use for its whole life, so it is never closed as idle.
 	runtimes := tenancy.NewRegistry(profileOpener(cfg, logger))
+	runtimes.SetBusy((*ProfileRuntime).busy)
 
 	prof, release, err := runtimes.Acquire(context.Background(), tenancy.DefaultScope())
 	if err != nil {
@@ -159,7 +164,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		Bus: a.bus, Projects: a.registry, Index: a.duck,
 		Questions:         specQuestionsAdapter{qs: a.questions, store: a.specstore},
 		Store:             a.specstore,
-		WorkflowDir:       filepath.Join(cfg.DataDir, "workflows"),
+		WorkflowDir:       a.profilePaths.Workflows(),
 		OnChanged:         a.notifySpecsRescanned,
 		SyncSkills:        a.installer.HandleSyncProjectWorkflowSkills,
 		ProjectRegistered: projdomain.EventRegistered,
@@ -261,13 +266,14 @@ func (a *App) newHostsModule(logger *slog.Logger) {
 // newScoutWorldsInk builds the scout, worlds and ink modules (ADR 0052).
 func (a *App) newScoutWorldsInk(cfg config.Config, logger *slog.Logger) {
 	a.worldsModule = worldsmodule.New(worldsmodule.Deps{Bus: a.bus, Guard: a.launchGuard})
+	a.worldsModule.Seed(a.record.World) // the world the profile recorded, until the first selection event
 	a.scoutModule = scoutmodule.New(scoutmodule.Deps{
 		Bus:           a.bus,
 		Projects:      a.registry,
 		Vault:         a.scoutVault,
 		Launcher:      scoutlauncher.Lazy{On: cfg.EnableAgentLaunch, Profiles: a.agentProfiles, Runtime: func() agentruntime.Runtime { return a.runtime }},
 		SandboxRunner: a.scoutSandboxRunner(),
-		DataDir:       cfg.DataDir,
+		DataDir:       a.profilePaths.Dir(),
 		SocketPath:    cfg.SocketPath,
 		Guard:         a.launchGuard,
 	})
@@ -335,15 +341,51 @@ func (a *App) wireReactors() {
 	a.specflowModule.RegisterReactions(a.bus)
 }
 
+// renderCacheDir is the typst cache under the data directory: a disposable, host-level runtime
+// directory that stays where it is (INK-69 path inventory, class "disposable").
+const renderCacheDir = "render"
+
+// ErrOldLayout says the data directory still has the single-profile layout. The hub never reads it:
+// migrating is `agentink-cli instance migrate`, or the hub's own check at start (--migrate-on-start).
+var ErrOldLayout = errors.New("app: the data directory has the old layout (projects/ and no instance/layout.json): run `agentink-cli instance migrate` and start again")
+
+// ensureLayout makes sure dataDir is in the instance and profile layout: it refuses the old layout,
+// a newer one than this binary writes, and marks a directory with no data as layout 2.
+func ensureLayout(dataDir string) error {
+	f, err := layout.ReadFile(dataDir)
+	if err != nil {
+		return fmt.Errorf("app: %w", err)
+	}
+
+	if f.Version >= layout.VersionNew {
+		return nil
+	}
+
+	if _, err := os.Stat(layout.LegacyProjectsDir(dataDir)); err == nil {
+		return fmt.Errorf("%w: %s", ErrOldLayout, dataDir)
+	}
+
+	if err := os.MkdirAll(layout.NewInstance(dataDir).Dir(), 0o700); err != nil {
+		return fmt.Errorf("app: %w", err)
+	}
+
+	if err := layout.WriteFile(dataDir, layout.File{Version: layout.VersionNew}); err != nil {
+		return fmt.Errorf("app: %w", err)
+	}
+
+	return nil
+}
+
 // newHostRuntime builds what every profile shares: the instance's log and bus, the
 // catalogs and the credential vaults.
 func newHostRuntime(cfg config.Config, version string, logger *slog.Logger) (*HostRuntime, error) {
 	host := &HostRuntime{
 		cfg: cfg, version: version, logger: logger,
 		workspace: workspace.New(), installer: installer.New(), resume: resume.New(),
-		agentRefs: agentruntime.NewRefs(),
-		mux:       http.NewServeMux(),
-		webMux:    http.NewServeMux(),
+		agentRefs:     agentruntime.NewRefs(),
+		instancePaths: layout.NewInstance(cfg.DataDir),
+		mux:           http.NewServeMux(),
+		webMux:        http.NewServeMux(),
 	}
 
 	if err := host.openInstance(); err != nil {
@@ -362,7 +404,7 @@ func newHostRuntime(cfg config.Config, version string, logger *slog.Logger) (*Ho
 // openInstance opens the instance's event log and its bus (INK-69 H2c). The log
 // holds only the hub project: devices and machines.
 func (h *HostRuntime) openInstance() error {
-	store, err := eventlog.OpenStore(layout.NewInstance(h.cfg.DataDir).Dir())
+	store, err := eventlog.OpenStore(h.instancePaths.Dir())
 	if err != nil {
 		return err
 	}
@@ -391,13 +433,13 @@ func (h *HostRuntime) loadCatalogs(cfg config.Config) error {
 		return err
 	}
 
-	h.scoutVault, h.stewardVault, err = openAuxiliaryVaults(cfg.DataDir, cfg.StewardOffline)
+	h.scoutVault, h.stewardVault, err = openAuxiliaryVaults(h.instancePaths, cfg.StewardOffline)
 
 	return err
 }
 
-func openAuxiliaryVaults(dataDir string, stewardOffline bool) (*scoutdomain.EquipmentVault, *stewardvault.Vault, error) {
-	scoutVault, err := scoutdomain.OpenEquipmentVault(filepath.Join(dataDir, "scout-equipment.json"))
+func openAuxiliaryVaults(paths layout.Instance, stewardOffline bool) (*scoutdomain.EquipmentVault, *stewardvault.Vault, error) {
+	scoutVault, err := scoutdomain.OpenEquipmentVault(paths.ScoutEquipment())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -407,7 +449,7 @@ func openAuxiliaryVaults(dataDir string, stewardOffline bool) (*scoutdomain.Equi
 		lookPath = func(string) (string, error) { return "", os.ErrNotExist }
 	}
 
-	stewardVault, err := stewardvault.OpenVault(filepath.Join(dataDir, "steward.json"), lookPath)
+	stewardVault, err := stewardvault.OpenVault(paths.Steward(), lookPath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -442,7 +484,7 @@ func newHealthHandler(dataDir string, duck *duckindex.Index, logger *slog.Logger
 // wireShare builds the readers' WebDAV tree under <data>/dav and hands every
 // upload to ingestink; the listener itself is the daemon's (see ShareHandler).
 func (a *App) wireShare() error {
-	share, err := webdav.New(filepath.Join(a.cfg.DataDir, "dav"), a.devices, inkdomain.Allowed, a.onPut, webdav.DefaultMaxUpload)
+	share, err := webdav.New(a.instancePaths.DAV(), a.devices, inkdomain.Allowed, a.onPut, webdav.DefaultMaxUpload)
 	if err != nil {
 		return err
 	}
@@ -600,6 +642,7 @@ func (a *App) wireOptionalWorkers() {
 		MaxActiveFn:  a.maxActiveMissions,
 		QueueEnabled: a.cfg.EnableAgentLaunch,
 		DataDir:      a.cfg.DataDir,
+		MissionsDir:  a.profilePaths.Missions(),
 		Modules:      a.workspace.ModuleContext,
 		Hosts: &dispatchmission.Hosts{
 			Commander:  hostCommander{hosts: a.hosts, link: a.hostLink, missions: a.missions},
@@ -670,7 +713,7 @@ func (a *App) wireRender() {
 		return
 	}
 
-	typst, err := renderpage.NewTypst(context.Background(), a.cfg.TypstBin, filepath.Join(a.cfg.DataDir, "render"))
+	typst, err := renderpage.NewTypst(context.Background(), a.cfg.TypstBin, filepath.Join(a.cfg.DataDir, renderCacheDir))
 	if err != nil {
 		a.render = err.Error()
 		a.logger.Warn("rendering off", "reason", a.render)
@@ -678,7 +721,7 @@ func (a *App) wireRender() {
 		return
 	}
 
-	h := renderpage.New(a.bus, typst, a.cfg.DataDir, device, nil)
+	h := renderpage.New(a.bus, typst, a.profilePaths.Dir(), device, nil)
 	a.bus.React("pages.renderpage", h.Handle, renderpage.EventAsked)
 	a.render = "on"
 }
@@ -898,6 +941,7 @@ func (a *App) Close() error {
 	a.closeOnce.Do(func() {
 		a.markHub(api.ActivityHubStopped)
 		a.quiesce()
+		a.trace("quiesce")
 
 		a.bearerMu.Lock()
 		if a.bearer != nil {
@@ -922,15 +966,27 @@ func (a *App) Close() error {
 			errs = append(errs, err)
 		}
 
+		a.trace("workers")
+
 		errs = append(errs, a.closeModules()...)
+		a.trace("modules")
 
 		a.releaseDefault()
 		errs = append(errs, a.runtimes.Close()) // closes the profile: index, then store
+		errs = append(errs, a.instance.Close()) // the instance outlives every profile
+		a.trace("instance")
 
 		a.closeErr = errors.Join(errs...)
 	})
 
 	return a.closeErr
+}
+
+// trace tells a test which step of Close just finished; it does nothing in the hub.
+func (h *HostRuntime) trace(step string) {
+	if h.onClose != nil {
+		h.onClose(step)
+	}
 }
 
 // closeModules closes every context module and returns what failed. The first

@@ -109,7 +109,7 @@ func TestMissionFile_CommentsNeedTheMission(t *testing.T) {
 
 	s := newChangesStage(t, nil, reviewedFile)
 
-	elsewhere := filepath.Join(s.data, "attachments", reviewedFile)
+	elsewhere := profilePath(s.data, "attachments", reviewedFile)
 	if err := errors.Join(os.MkdirAll(filepath.Dir(elsewhere), 0o700), os.WriteFile(elsewhere, []byte("one\n"), 0o600)); err != nil {
 		t.Fatal(err)
 	}

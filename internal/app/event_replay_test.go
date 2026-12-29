@@ -33,7 +33,7 @@ func seedReplayLogs(t *testing.T, dir string, rewrite func(string) string) {
 		}
 
 		project := strings.TrimSuffix(filepath.Base(f), ".events.jsonl")
-		target := filepath.Join(dir, "projects", project)
+		target := profilePath(dir, "projects", project)
 
 		if err := os.MkdirAll(target, 0o700); err != nil {
 			t.Fatal(err)

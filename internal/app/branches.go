@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
@@ -24,7 +23,7 @@ func (a *App) wireBranches() error {
 	}
 
 	relay, err := relaybranch.New(relaybranch.Config{
-		Dir: filepath.Join(a.cfg.DataDir, "hosts"), Hosts: a.hosts, Missions: branchMissions{a}, Projects: branchProjects{a},
+		Dir: a.instancePaths.Hosts(), Hosts: a.hosts, Missions: branchMissions{a}, Projects: branchProjects{a},
 		Commands: branchCommands{a}, Bus: a.bus, Git: &relaybranch.Git{GH: "gh"}, Logger: a.logger,
 	})
 	if err != nil {
