@@ -31,11 +31,11 @@ const (
 
 // TargetResult is how one target fared in a run; one failing target never fails the others.
 type TargetResult struct {
-	Target TargetKind
-	OK     bool
-	Error  string
-	Bytes  int64
-	Pruned int
+	Target TargetKind `json:"target"`
+	OK     bool       `json:"ok"`
+	Error  string     `json:"error,omitempty"`
+	Bytes  int64      `json:"bytes,omitempty"`
+	Pruned int        `json:"pruned,omitempty"`
 }
 
 // RunState is the state of the single backup run the hub allows at a time.
@@ -253,4 +253,30 @@ func (s RestoreState) Apply(e RestoreEvent) RestoreState {
 	}
 
 	return s
+}
+
+// RunRecord is one line of instance/backup-history.jsonl: what a finished or aborted run did. It
+// carries no secret and no key, only target names, sizes and error text.
+type RunRecord struct {
+	RunID      string         `json:"run_id"`
+	SetID      SetID          `json:"set_id,omitempty"`
+	StartedAt  time.Time      `json:"started_at"`
+	FinishedAt time.Time      `json:"finished_at"`
+	Results    []TargetResult `json:"results,omitempty"`
+	Error      string         `json:"error,omitempty"`
+}
+
+// OK reports whether the run built a set and every target took it.
+func (r RunRecord) OK() bool {
+	if r.Error != "" || r.SetID == "" {
+		return false
+	}
+
+	for _, t := range r.Results {
+		if !t.OK {
+			return false
+		}
+	}
+
+	return len(r.Results) > 0
 }

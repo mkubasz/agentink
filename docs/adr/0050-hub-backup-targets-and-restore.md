@@ -77,7 +77,7 @@ profile)**. Decisions 1, 3, 5 and 6 below are written in their amended form; the
    a custom endpoint resolver and path-style addressing). The Bitwarden CLI `bw` is an external program run by an
    adapter, not a Go dependency.
 7. **A clean schema is always the code's DDL.** `buildSchemaSQL()` (`internal/platform/duckindex/schema.go`, 16 tables,
-   no version number) stays the only definition of the schema. `duckindex` gains `SchemaInfo()`: a **fingerprint**
+   no version number) stays the only definition of the schema. `internal/platform/duckindex/indexbackup` (a sub-package, so `duckindex` stays under its size ceiling; it reaches the index through `Index.WithDB`) gains `Info()` and `Verify()`: a **fingerprint**
    (sha256 of the DDL), the tables with their columns and types, and row counts. The manifest records the
    fingerprint, the description and the row counts, and the set carries a `schema.sql` snapshot (readable without
    the hub, for the Parquet files). On restore the tables are **created from the current DDL on an empty file and

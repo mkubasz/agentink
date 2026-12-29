@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/mkubasz/agentink/internal/platform/secrets"
 )
 
 // TargetKind names a kind of backup target.
@@ -31,21 +33,19 @@ type SecretRef string
 
 // Secret reference schemes.
 const (
-	SchemeEnv  = "env"
-	SchemeFile = "file"
-	SchemePM   = "pm"
+	SchemeEnv  = secrets.SchemeEnv
+	SchemeFile = secrets.SchemeFile
+	SchemePM   = secrets.SchemePM
 )
-
-var secretRef = regexp.MustCompile(`^secret:(env|file|pm):(\S+)$`)
 
 // Parse splits a reference into its scheme and name, or reports it is not a reference.
 func (r SecretRef) Parse() (scheme, name string, err error) {
-	m := secretRef.FindStringSubmatch(string(r))
-	if m == nil {
-		return "", "", fmt.Errorf("%w: not a secret reference (want secret:env|file|pm:<name>)", ErrInvalidSettings)
+	scheme, name, err = secrets.ParseRef(string(r))
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %w", ErrInvalidSettings, err)
 	}
 
-	return m[1], m[2], nil
+	return scheme, name, nil
 }
 
 // Valid reports whether r has the shape of a reference.

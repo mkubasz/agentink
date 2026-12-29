@@ -14,6 +14,8 @@ code is not used here (docs/adr/0003):
 
 Third-party software, with licences:
 
+- `gopkg.in/yaml.v3` v3.0.1 — the backup settings file `instance/backup.yaml` (INK-52, ADR 0051) — MIT and Apache-2.0, Copyright 2011-2019 Canonical Ltd, with the libyaml-derived parts under MIT, Copyright 2006-2011 Kirill Simonov.
+- `filippo.io/age` v1.4.0 — always-on client-side encryption of backup sets, in `internal/platform/ageseal` (INK-52, ADR 0050 decision 5) — BSD-3-Clause, Copyright 2021 The age Authors. Indirect modules it brings: `filippo.io/edwards25519`, `filippo.io/hpke`, `filippo.io/nistec` (BSD-3-Clause) and `golang.org/x/{crypto,sys}` (BSD-3-Clause).
 - `github.com/coder/websocket` v1.8.14 — the hub's WebSocket session channel `/v1/session` (INK-68, ADR 0067) — ISC, Copyright (c) 2025 Coder.
 - `github.com/wailsapp/wails/v3` — optional Linux desktop shell (ADR 0024), with its experimental FluidUI native window
   (ADR 0049) and MCP development build (ADR 0047) — MIT, Copyright 2018-Present Lea Anthony.
