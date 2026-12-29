@@ -5,7 +5,7 @@ description: Interact with the local AgentInk hub (agentinkd) to ask the owner s
 
 # AgentInk (`agentink-cli`)
 
-Use `agentink-cli` to collaborate with the owner through the local AgentInk browser hub (`http://127.0.0.1:11975`) and Unix socket (`agentinkd`) with minimal context overhead.
+Use `agentink-cli` to collaborate with the owner through the local AgentInk hub API (`http://127.0.0.1:11975`, browser panel via `agentink-web` at `http://127.0.0.1:8090`) and Unix socket (`agentinkd`) with minimal context overhead.
 
 ## Mandatory Rule for AgentInk Missions
 
