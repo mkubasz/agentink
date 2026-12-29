@@ -271,3 +271,37 @@ func TestNormalizeAgySubagentKeepsRootSession(t *testing.T) {
 		t.Fatalf("agy subagent stop = (%+v, %+v, %v)", recStop, metaStop, ok)
 	}
 }
+
+func TestHookStateRoot_PreservesOldLayoutAndUsesInstanceAfterMigration(t *testing.T) {
+	t.Parallel()
+
+	// Fresh directory -> instance dir.
+	fresh := t.TempDir()
+	if got, want := hookStateRoot(fresh), filepath.Join(fresh, "instance"); got != want {
+		t.Fatalf("fresh hookStateRoot = %q, want %q", got, want)
+	}
+
+	// Unmigrated old layout (projects/ or hooks/ present, no instance/layout.json) -> dataDir root.
+	old := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(old, "projects", "hub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := hookStateRoot(old); got != old {
+		t.Fatalf("unmigrated hookStateRoot = %q, want %q", got, old)
+	}
+
+	// Once instance/layout.json exists -> instance dir.
+	instDir := filepath.Join(old, "instance")
+	if err := os.MkdirAll(instDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(instDir, "layout.json"), []byte(`{"version":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := hookStateRoot(old); got != instDir {
+		t.Fatalf("migrated hookStateRoot = %q, want %q", got, instDir)
+	}
+}

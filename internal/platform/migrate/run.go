@@ -311,14 +311,22 @@ func (r *runner) moves(ctx context.Context) error {
 }
 
 // move renames one item. The disk is checked again right before: a source that is gone or a
-// destination that appeared since the plan stops the run instead of overwriting.
+// destination that appeared since the plan stops the run instead of overwriting, except when
+// moving a directory onto an empty directory tree (zero files or symlinks).
 func (r *runner) move(it Item) error {
-	if _, err := os.Lstat(it.Source); err != nil {
+	srcInfo, err := os.Lstat(it.Source)
+	if err != nil {
 		return fmt.Errorf("migrate: %s: source vanished: %w", it.Name, err)
 	}
 
 	if _, err := os.Lstat(it.Dest); err == nil {
-		return fmt.Errorf("%w: %s -> %s", ErrConflict, it.Name, it.Dest)
+		if !srcInfo.IsDir() || srcInfo.Mode()&fs.ModeSymlink != 0 || !isEmptyDirTree(it.Dest) {
+			return fmt.Errorf("%w: %s -> %s", ErrConflict, it.Name, it.Dest)
+		}
+
+		if err := os.RemoveAll(it.Dest); err != nil {
+			return fmt.Errorf("migrate: clear empty destination %s: %w", it.Dest, err)
+		}
 	}
 
 	if err := r.makeParents(filepath.Dir(it.Dest)); err != nil {

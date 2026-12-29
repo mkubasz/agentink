@@ -163,6 +163,9 @@ type Snapshot struct {
 	FreeBytes  int64
 	// Exists reports whether a path exists (no link is followed). Nil means nothing exists.
 	Exists func(path string) bool
+	// EmptyDir reports whether path is an existing non-symlink directory containing zero
+	// files and zero symlinks (only empty subdirectories). Nil means false.
+	EmptyDir func(path string) bool
 	// SameDevice reports whether a rename from src to dst stays on one filesystem. Nil means yes.
 	SameDevice func(src, dst string) bool
 }

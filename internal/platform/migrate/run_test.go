@@ -674,3 +674,41 @@ func TestRunSeedsTheProfileHubLogFromTheInstanceOne(t *testing.T) {
 		t.Fatalf("instance hub log %q, profile hub log %q", fromInstance, fromProfile)
 	}
 }
+
+func TestRun_ReplacesEmptyDestinationDirectoryTree(t *testing.T) {
+	t.Parallel()
+
+	data := oldData(t)
+	writeTree(t, data, map[string]string{
+		"hooks/claude-settings.json": `{"ok":true}`,
+		"hooks/agy-transcript/s1":    "42\n",
+	})
+
+	// Simulate an empty instance/hooks/agy-transcript created before migration.
+	if err := os.MkdirAll(filepath.Join(data, "instance", "hooks", "agy-transcript"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := migrate.Run(context.Background(), opts(t, data)); err != nil {
+		t.Fatalf("migrate.Run with empty destination tree failed: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(data, "instance", "hooks", "agy-transcript", "s1")) //nolint:gosec // temp dir
+	if err != nil || string(got) != "42\n" {
+		t.Fatalf("migrated hook state = (%q, %v), want 42", got, err)
+	}
+}
+
+func TestRun_StillConflictsWhenDestinationHasAFile(t *testing.T) {
+	t.Parallel()
+
+	data := oldData(t)
+	writeTree(t, data, map[string]string{
+		"hooks/claude-settings.json":          `{"old":true}`,
+		"instance/hooks/agy-transcript/exist": "99\n",
+	})
+
+	if _, err := migrate.Run(context.Background(), opts(t, data)); !errors.Is(err, migrate.ErrConflict) {
+		t.Fatalf("migrate.Run with non-empty destination = %v, want ErrConflict", err)
+	}
+}

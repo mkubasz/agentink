@@ -24,7 +24,7 @@ func PlanFor(dataDir string, scope tenancy.Scope) (Plan, error) {
 // Scan reads dataDir without writing and without following a symbolic link. A directory that
 // does not exist scans as empty.
 func Scan(dataDir string) (Snapshot, error) {
-	snap := Snapshot{DataDir: dataDir, FreeBytes: -1, Exists: lexists, SameDevice: sameDevice}
+	snap := Snapshot{DataDir: dataDir, FreeBytes: -1, Exists: lexists, EmptyDir: isEmptyDirTree, SameDevice: sameDevice}
 
 	entries, err := os.ReadDir(dataDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -152,6 +152,33 @@ func freeBytes(dataDir string) int64 {
 
 func statToInt64[T ~int32 | ~int64 | ~uint32 | ~uint64](v T) int64 {
 	return int64(v)
+}
+
+// isEmptyDirTree reports whether path is an existing real (non-symlink) directory
+// containing zero regular files, zero symlinks, and zero special files (only empty
+// subdirectories, if any). It never follows symbolic links.
+func isEmptyDirTree(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+		return false
+	}
+
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return false
+	}
+
+	for _, e := range entries {
+		if e.Type()&fs.ModeSymlink != 0 || !e.IsDir() {
+			return false
+		}
+
+		if !isEmptyDirTree(filepath.Join(path, e.Name())) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // nearest is path, or its closest existing ancestor.

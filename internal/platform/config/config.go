@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -320,9 +321,24 @@ func applyDurations(cfg *Config, getenv func(string) string) error {
 	return nil
 }
 
+// DefaultDataDirForOS resolves the default data directory for goos and home when
+// neither --data nor AGENTINK_DATA is set. Explicit XDG_DATA_HOME always wins;
+// otherwise macOS uses ~/.agentink and other Unix hosts use ~/.local/share/agentink.
+func DefaultDataDirForOS(goos, home string, getenv func(string) string) string {
+	if xdg := getenv("XDG_DATA_HOME"); xdg != "" {
+		return filepath.Join(xdg, "agentink")
+	}
+
+	if goos == "darwin" {
+		return filepath.Join(home, ".agentink")
+	}
+
+	return filepath.Join(home, ".local", "share", "agentink")
+}
+
 func applyPathDefaults(cfg *Config, home string, getenv func(string) string) {
 	if cfg.DataDir == "" {
-		cfg.DataDir = filepath.Join(first(getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), "agentink")
+		cfg.DataDir = DefaultDataDirForOS(runtime.GOOS, home, getenv)
 	}
 
 	if cfg.ProfilesFile == "" {
@@ -334,12 +350,12 @@ func applyPathDefaults(cfg *Config, home string, getenv func(string) string) {
 	}
 
 	if cfg.SocketPath == "" {
-		runtime := getenv("XDG_RUNTIME_DIR")
-		if runtime == "" {
-			runtime = cfg.DataDir
+		rt := getenv("XDG_RUNTIME_DIR")
+		if rt == "" {
+			rt = cfg.DataDir
 		}
 
-		cfg.SocketPath = filepath.Join(runtime, "agentink.sock")
+		cfg.SocketPath = filepath.Join(rt, "agentink.sock")
 	}
 }
 

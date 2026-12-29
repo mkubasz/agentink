@@ -50,7 +50,7 @@ docs/adr/  docs/architecture/  docs/specs/
   until the owner deletes it. The same holds for `datasets/handwriting/` in
   the data directory.
 - **Data at run time** is outside the repository, in the hub's data directory
-  (`$XDG_DATA_HOME/agentink` by default, `--data` / `AGENTINK_DATA` to change):
+  (`~/.agentink` on macOS, `~/.local/share/agentink` on Linux; `--data` / `AGENTINK_DATA` / `XDG_DATA_HOME` to override):
   `projects/<project>/events.jsonl`, `projects/<project>/pages/<page-id>/…`,
   `datasets/handwriting/<id>/`.
 - **Lint** is the `.golangci.yml` from the `golang-lint` skill (MIT,

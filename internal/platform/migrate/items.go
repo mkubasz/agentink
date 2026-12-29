@@ -42,7 +42,11 @@ func (p *Plan) addEntry(s Snapshot, e Entry, top map[string]Node, exists func(st
 
 	switch dstExists := exists(dst); {
 	case present && dstExists:
-		it.State = StateConflict
+		if canReplaceEmptyDir(s, node, dst) {
+			it.State = StatePending
+		} else {
+			it.State = StateConflict
+		}
 	case present:
 		it.State = StatePending
 	case dstExists:
@@ -52,6 +56,10 @@ func (p *Plan) addEntry(s Snapshot, e Entry, top map[string]Node, exists func(st
 	}
 
 	p.addMove(s, it)
+}
+
+func canReplaceEmptyDir(s Snapshot, node Node, dst string) bool {
+	return node.Dir && !node.Symlink && s.EmptyDir != nil && s.EmptyDir(dst)
 }
 
 // addMove records a move and its warnings and the filesystem check.

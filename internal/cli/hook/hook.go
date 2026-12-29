@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -99,7 +101,7 @@ func RunAdapter(args []string, socketFlag string, stdin io.Reader, stdout io.Wri
 		}
 	}
 
-	recs := hookPrelude(provider, payload, layout.NewInstance(cfg.DataDir).Dir(), meta.SessionID, redactor) // hook state lives in instance/hooks
+	recs := hookPrelude(provider, payload, hookStateRoot(cfg.DataDir), meta.SessionID, redactor)
 	if !wordsOnly {
 		recs = append(recs, rec)
 	}
@@ -111,6 +113,29 @@ func RunAdapter(args []string, socketFlag string, stdin io.Reader, stdout io.Wri
 	postHookRecords(ctx, cl, id, recs)
 
 	return clikit.ExitOK
+}
+
+// hookStateRoot returns where transcript cursors live: instance/hooks on the new
+// layout or a fresh data directory, and the legacy top-level hooks directory while
+// an unmigrated old layout still sits on disk so hooks never create instance/hooks
+// before agentinkd migrates the data directory.
+func hookStateRoot(dataDir string) string {
+	instDir := layout.NewInstance(dataDir).Dir()
+	if _, err := os.Stat(filepath.Join(instDir, "layout.json")); err == nil {
+		return instDir
+	}
+
+	if hasPath(filepath.Join(dataDir, "projects")) || hasPath(filepath.Join(dataDir, "hooks")) {
+		return dataDir
+	}
+
+	return instDir
+}
+
+func hasPath(p string) bool {
+	_, err := os.Lstat(p)
+
+	return err == nil
 }
 
 // postHookRecords sends recs in order, each with the identity of id and its

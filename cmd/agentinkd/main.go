@@ -84,8 +84,8 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 
 	fs := flag.NewFlagSet("agentinkd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&f.dataDir, "data", "", "data directory (default $"+config.EnvData+" or $XDG_DATA_HOME/agentink)")
-	fs.StringVar(&f.socket, "socket", "", "Unix socket to listen on (default $"+config.EnvSocket+" or $XDG_RUNTIME_DIR/agentink.sock)")
+	fs.StringVar(&f.dataDir, "data", "", "data directory (default $"+config.EnvData+", $XDG_DATA_HOME/agentink, ~/.agentink on macOS, or ~/.local/share/agentink)")
+	fs.StringVar(&f.socket, "socket", "", "Unix socket to listen on (default $"+config.EnvSocket+", $XDG_RUNTIME_DIR/agentink.sock, or <data>/agentink.sock)")
 	fs.BoolVar(&f.verbose, "v", false, "debug logging (shorthand for --log-level debug)")
 	fs.StringVar(&f.logLevel, "log-level", "", "structured log level: debug, info, warn, error (default $"+config.EnvLogLevel+" or info)")
 	fs.StringVar(&f.logFormat, "log-format", "", "structured log format: text or json (default $"+config.EnvLogFormat+" or text)")

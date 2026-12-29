@@ -58,6 +58,31 @@ func TestResolve_PrecedenceAndDefaults(t *testing.T) {
 	}
 }
 
+func TestDefaultDataDirForOS(t *testing.T) {
+	t.Parallel()
+
+	emptyEnv := func(string) string { return "" }
+	xdgEnv := func(k string) string {
+		if k == envXDGData {
+			return "/custom-xdg"
+		}
+
+		return ""
+	}
+
+	if got := config.DefaultDataDirForOS("darwin", "/Users/alice", emptyEnv); got != "/Users/alice/.agentink" {
+		t.Fatalf("darwin default = %q, want /Users/alice/.agentink", got)
+	}
+
+	if got := config.DefaultDataDirForOS("linux", "/home/alice", emptyEnv); got != "/home/alice/.local/share/agentink" {
+		t.Fatalf("linux default = %q, want /home/alice/.local/share/agentink", got)
+	}
+
+	if got := config.DefaultDataDirForOS("darwin", "/Users/alice", xdgEnv); got != "/custom-xdg/agentink" {
+		t.Fatalf("darwin with XDG_DATA_HOME = %q, want /custom-xdg/agentink", got)
+	}
+}
+
 func TestParseWatch_EntriesAndErrors(t *testing.T) {
 	t.Parallel()
 
