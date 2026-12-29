@@ -18,10 +18,16 @@ import (
 // Handler serves the profile routes over an accounts.Service.
 type Handler struct{ Accounts *accounts.Service }
 
-// Register mounts the two routes.
-func (h Handler) Register(mux *http.ServeMux) {
+// Register mounts the two routes. guard (nil: none) wraps the creation.
+func (h Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Handler) {
 	mux.HandleFunc("GET /v1/profiles", h.list)
-	mux.HandleFunc("POST /v1/profiles", h.create)
+
+	create := http.Handler(http.HandlerFunc(h.create))
+	if guard != nil {
+		create = guard(create)
+	}
+
+	mux.Handle("POST /v1/profiles", create)
 }
 
 func (h Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +44,12 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out := api.ProfileList{Profiles: make([]api.Profile, 0, len(profiles))}
+
 	for _, p := range profiles {
+		if tenancy.IsBound(r.Context()) && p.Slug != scope.Profile {
+			continue // a token bound to a profile sees that profile only (INK-69 H6)
+		}
+
 		out.Profiles = append(out.Profiles, view(p))
 	}
 

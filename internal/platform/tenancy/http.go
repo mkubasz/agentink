@@ -1,6 +1,7 @@
 package tenancy
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -11,6 +12,9 @@ import (
 // The shell sets it; a request without it goes to the default profile, so
 // existing clients keep working.
 const ProfileHeader = "X-AgentInk-Profile"
+
+// ErrScopeBound says a request tried to leave the profile its token is bound to.
+var ErrScopeBound = errors.New("tenancy: the credential is bound to another profile")
 
 // Middleware puts a Scope in the request context. The user is the one an
 // earlier authenticator already put there, or the default user; the header can
@@ -23,9 +27,23 @@ func Middleware(next http.Handler) http.Handler {
 			scope = DefaultScope()
 		}
 
-		if name := r.Header.Get(ProfileHeader); name != "" {
+		name := r.Header.Get(ProfileHeader)
+
+		switch {
+		case IsBound(r.Context()):
+			// A credential bound the scope: the header may repeat it, never choose another.
+			if name != "" && name != scope.Profile {
+				if err := (Scope{User: scope.User, Profile: name}).Validate(); err != nil {
+					httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("bad %s header: %w", ProfileHeader, err))
+				} else {
+					httpapi.WriteError(w, http.StatusForbidden, fmt.Errorf("%w: the token is bound to profile %q", ErrScopeBound, scope.Profile))
+				}
+
+				return
+			}
+		case name != "":
 			scope.Profile = name
-		} else {
+		default:
 			scope.Profile = DefaultProfile
 		}
 

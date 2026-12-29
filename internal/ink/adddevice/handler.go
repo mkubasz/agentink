@@ -24,6 +24,7 @@ type Handler struct {
 	devices *domain.Devices
 	now     func() time.Time
 	webdav  func() string
+	exists  func(user, profile string) bool
 }
 
 // New wires the slice; webdav returns the address readers use (for the reply).
@@ -39,11 +40,24 @@ func New(bus Publisher, devices *domain.Devices, now func() time.Time, webdav fu
 	return &Handler{bus: bus, devices: devices, now: now, webdav: webdav}
 }
 
+// RequireProfile makes a client's scope name a profile that exists: exists says whether it does.
+// Without it a scope is only checked for shape.
+func (h *Handler) RequireProfile(exists func(user, profile string) bool) { h.exists = exists }
+
 // Handle adds a device and returns its token, once.
 func (h *Handler) Handle(ctx context.Context, req api.AddDeviceRequest) (api.AddDeviceResponse, error) {
 	a := domain.Added{Name: req.Name, Kind: req.Kind, Profile: req.Profile, Projects: req.Projects}
+	if req.Scope != nil {
+		sc := *req.Scope
+		a.Scope = &sc
+	}
+
 	if err := a.Validate(); err != nil {
 		return api.AddDeviceResponse{}, err
+	}
+
+	if a.Scope != nil && h.exists != nil && !h.exists(a.Scope.User, a.Scope.Profile) {
+		return api.AddDeviceResponse{}, fmt.Errorf("%w: %s/%s", domain.ErrNoSuchProfile, a.Scope.User, a.Scope.Profile)
 	}
 
 	if d, ok := h.devices.Get(a.Name); ok && d.RevokedAt == nil {

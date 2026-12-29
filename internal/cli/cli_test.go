@@ -531,3 +531,23 @@ func defaultProfileProject(dataDir, project string) string {
 
 	return filepath.Join(p.ProjectsDir(), project, "events.jsonl")
 }
+
+// INK-69 H6: --tenant-profile binds a client token to a profile that exists; --profile keeps its old meaning.
+func TestInk_DeviceAddClientBoundToAProfile(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := hubDaemon(t)
+
+	if r := ink(socket, nil, "/", "", "device", "add", "ghost-ipad", "--kind", "client", "--tenant-profile", "ghost"); r.code != clikit.ExitError || !strings.Contains(r.stderr, "no such profile") {
+		t.Fatalf("a profile that does not exist: %+v", r)
+	}
+
+	r := ink(socket, nil, "/", "", "device", "add", "ipad", "--kind", "client", "--tenant-profile", "default", "--profile", "kitchen")
+	if r.code != clikit.ExitOK || !strings.Contains(r.stdout, "bound to: owner/default") {
+		t.Fatalf("a bound client: %+v", r)
+	}
+
+	if l := ink(socket, nil, "/", "", "device", "list"); !strings.Contains(l.stdout, "kitchen") || !strings.Contains(l.stdout, "owner/default") {
+		t.Fatalf("list shows the device profile and the scope: %+v", l)
+	}
+}

@@ -35,6 +35,8 @@ func (c *cli) deviceAdd(args []string) error {
 	fs.SetOutput(io.Discard)
 	profile := fs.String("profile", "", "device profile (default supernote-manta for a reader, shell for a client)")
 	kind := fs.String("kind", "", "reader (WebDAV, the default) or client (bearer token for the remote listener)")
+	tenant := fs.String("tenant-profile", "", "bind a client token to this tenancy profile (default: the default profile)")
+	user := fs.String("user", "", "the tenancy user of --tenant-profile (default owner)")
 
 	var projects clikit.MultiFlag
 
@@ -48,7 +50,12 @@ func (c *cli) deviceAdd(args []string) error {
 	ctx, cancel := c.Ctx()
 	defer cancel()
 
-	res, err := c.Client.AddDevice(ctx, api.AddDeviceRequest{Name: positional[0], Kind: *kind, Profile: *profile, Projects: projects})
+	req := api.AddDeviceRequest{Name: positional[0], Kind: *kind, Profile: *profile, Projects: projects}
+	if *tenant != "" || *user != "" {
+		req.Scope = &api.DeviceScope{User: *user, Profile: *tenant}
+	}
+
+	res, err := c.Client.AddDevice(ctx, req)
 	if err != nil {
 		return err //nolint:wrapcheck // the client's errors are already named
 	}
@@ -58,6 +65,11 @@ func (c *cli) deviceAdd(args []string) error {
 
 		if res.Device.Kind == "client" {
 			clikit.WriteLinef(&b, "client device %s added\n", res.Device.Name)
+
+			if sc := res.Device.Scope; sc != nil {
+				clikit.WriteLinef(&b, "bound to: %s/%s (a request for another profile is refused)\n", sc.User, sc.Profile)
+			}
+
 			clikit.WriteLinef(&b, "token:  %s\n", res.Token)
 			b.WriteString("Send it as Authorization: Bearer <token> to the remote listener, never in a URL.\n")
 			b.WriteString("The token is shown once; the hub keeps only its hash. Store it in the shell's keychain now.\n")
@@ -119,7 +131,12 @@ func (c *cli) deviceList() error {
 				kind = "reader"
 			}
 
-			clikit.WriteLinef(&b, "%-16s %-8s %-16s %-8s %s\n", d.Name, kind, d.Profile, state, strings.Join(d.Projects, ","))
+			bound := ""
+			if d.Scope != nil {
+				bound = " " + d.Scope.User + "/" + d.Scope.Profile
+			}
+
+			clikit.WriteLinef(&b, "%-16s %-8s %-16s %-8s %s%s\n", d.Name, kind, d.Profile, state, strings.Join(d.Projects, ","), bound)
 		}
 
 		return b.String()

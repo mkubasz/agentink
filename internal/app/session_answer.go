@@ -8,12 +8,17 @@ import (
 	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/session"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
 
 // channelAnswerer lets the session channel's `inbox.answer` command reach the inbox's own
 // answer slice (confirmanswer), the one POST /v1/questions/{id}/answer uses. It adds no rule
 // of its own: the slice's refusals become the command's rejection codes.
-type channelAnswerer struct{ confirm *confirmanswer.Handler }
+//
+// The answer goes to the inbox of the profile whose channel carried the command (INK-69 H6).
+type channelAnswerer struct {
+	confirm func(ctx context.Context, scope tenancy.Scope) (*confirmanswer.Handler, func(), error)
+}
 
 func (c channelAnswerer) Answer(ctx context.Context, a session.Answer) error {
 	req := api.ConfirmAnswerRequest{QuestionRev: a.QuestionRev, Words: a.Words, Actor: "channel:" + a.Actor}
@@ -23,7 +28,14 @@ func (c channelAnswerer) Answer(ctx context.Context, a session.Answer) error {
 		req.Fields = map[string]api.AnswerField{"stamp": {Kind: "stamp", Value: true, Confidence: 1, Confirmed: true}}
 	}
 
-	_, err := c.confirm.Handle(ctx, a.QuestionID, req)
+	confirm, release, err := c.confirm(ctx, a.Scope)
+	if err != nil {
+		return err
+	}
+
+	defer release()
+
+	_, err = confirm.Handle(ctx, a.QuestionID, req)
 
 	switch {
 	case err == nil:

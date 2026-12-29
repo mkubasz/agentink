@@ -98,6 +98,18 @@ func (s *Service) Create(user, slug, world string) (Profile, error) {
 	return fromRecord(rec), nil
 }
 
+// Exists says whether the profile of user exists and is not archived.
+func (s *Service) Exists(user, slug string) bool {
+	paths, err := layout.NewProfile(s.opts.DataDir, tenancy.Scope{User: user, Profile: slug})
+	if err != nil {
+		return false
+	}
+
+	rec, err := paths.ReadRecord()
+
+	return err == nil && rec.ArchivedAt == ""
+}
+
 // List returns the profiles of user, archived ones included, sorted by slug. A directory that
 // holds no readable profile.json, or whose name is not a slug, is not a profile and is skipped.
 func (s *Service) List(user string) ([]Profile, error) {

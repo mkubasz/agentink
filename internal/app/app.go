@@ -219,10 +219,15 @@ func (a *App) newScoutWorldsInk(cfg config.Config, logger *slog.Logger) {
 	a.scoutExps = a.scoutModule.Expeditions()
 	a.inkModule = inkmodule.New(inkmodule.Deps{
 		Bus: a.bus, DeviceBus: a.hostBus, Logger: logger,
-		Share:    func() publishpage.Share { return a.share },
-		ShareURL: a.ShareURL,
+		Share:         func() publishpage.Share { return a.share },
+		ShareURL:      a.ShareURL,
+		ProfileExists: a.accounts.Exists,
 	})
-	a.devices, a.ingest = a.inkModule.Devices(), a.inkModule.Ingest()
+	a.ingest = a.inkModule.Ingest()
+
+	if a.isDefault() { // the device registry is the instance's: a composed profile must not replace it
+		a.devices = a.inkModule.Devices()
+	}
 }
 
 func (a *App) subscribeProjections() {
@@ -693,8 +698,8 @@ func (a *App) replay() error {
 
 func (a *App) routes() {
 	a.registerProfileRoutes(a.mux, a.webMux)
-	a.registerAccountRoutes(a.mux)
-	a.registerAccountRoutes(a.webMux)
+	a.registerAccountRoutes(a.mux, nil)
+	a.registerAccountRoutes(a.webMux, a.launchGuard)
 	a.hostsModule.RegisterSocketRoutes(a.mux)
 	a.hostsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 
@@ -797,7 +802,7 @@ func (a *App) RemoteHandler() http.Handler {
 
 	a.bearerMu.Lock()
 	if a.bearer == nil {
-		a.bearer = httpapi.NewBearer(a.devices)
+		a.bearer = httpapi.NewBearer(a.devices, httpapi.WithBinder(bindDeviceScope))
 	}
 
 	bearer := a.bearer
@@ -816,7 +821,7 @@ func (a *App) SessionHub() *session.Hub {
 	if a.sessions == nil {
 		cfg := session.Config{
 			DataDir: a.cfg.DataDir, OriginPatterns: a.cfg.HTTPAllowedHosts, Logger: a.logger, OnRevoked: a.OnDeviceRevoked,
-			Answerer: channelAnswerer{confirm: a.inboxModule.Confirm()},
+			Answerer: channelAnswerer{confirm: a.confirmerFor},
 		}
 
 		if a.cfg.SessionBridge == "on" && a.isDefault() { // off for a zero-value config: no feed goroutine, no cursor file
@@ -999,7 +1004,8 @@ func (a *App) closeWorkers() error {
 	return agentsErr
 }
 
-// registerAccountRoutes mounts GET and POST /v1/profiles.
-func (a *App) registerAccountRoutes(mux *http.ServeMux) {
-	profilesapi.Handler{Accounts: a.accounts}.Register(mux)
+// registerAccountRoutes mounts GET and POST /v1/profiles; guard (nil: none) wraps the creation, which
+// a remote client never does (ADR 0013).
+func (a *App) registerAccountRoutes(mux *http.ServeMux, guard func(http.Handler) http.Handler) {
+	profilesapi.Handler{Accounts: a.accounts}.Register(mux, guard)
 }

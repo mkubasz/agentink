@@ -11,7 +11,7 @@ InboxRow filled {"question_id":"x","project":"x","rev":1,"kind":"x","title":"x",
 Question zero   {"question_id":"","project":"","kind":"","title":"","critical":false,"status":"","asked_at":"0001-01-01T00:00:00Z"}
 Question filled {"question_id":"x","project":"x","rev":1,"kind":"x","title":"x","critical":true,"status":"x","spec_id":"x","mission_id":"x","round_id":"x","plan_id":"x","area":"x","tags":["x"],"question":{"k":1},"asked_at":"2026-01-02T03:04:05Z","answer":{"k":1},"words":"x","confirmed_at":"2026-01-02T03:04:05Z","delivery_error":"x","delivery_failed_at":"2026-01-02T03:04:05Z","can_retry_delivery":true,"host":"x","refusal":"x"}
 Device zero   {"name":"","profile":"","projects":null,"added_at":"0001-01-01T00:00:00Z"}
-Device filled {"name":"x","kind":"x","profile":"x","projects":["x"],"added_at":"2026-01-02T03:04:05Z","revoked_at":"2026-01-02T03:04:05Z"}
+Device filled {"name":"x","kind":"x","profile":"x","projects":["x"],"added_at":"2026-01-02T03:04:05Z","revoked_at":"2026-01-02T03:04:05Z","scope":{"user":"x","profile":"x"}}
 Profile zero   {"id":"","slug":"","user":"","world":"","created_at":""}
 Profile filled {"id":"x","slug":"x","user":"x","world":"x","created_at":"x","archived_at":"x"}
 ProfileList zero   {"profiles":null}
@@ -19,9 +19,9 @@ ProfileList filled {"profiles":[{"id":"x","slug":"x","user":"x","world":"x","cre
 CreateProfileRequest zero   {"slug":""}
 CreateProfileRequest filled {"slug":"x","world":"x"}
 AddDeviceRequest zero   {"name":"","projects":null}
-AddDeviceRequest filled {"name":"x","kind":"x","profile":"x","projects":["x"]}
+AddDeviceRequest filled {"name":"x","kind":"x","profile":"x","projects":["x"],"scope":{"user":"x","profile":"x"}}
 AddDeviceResponse zero   {"device":{"name":"","profile":"","projects":null,"added_at":"0001-01-01T00:00:00Z"},"token":""}
-AddDeviceResponse filled {"device":{"name":"x","kind":"x","profile":"x","projects":["x"],"added_at":"2026-01-02T03:04:05Z","revoked_at":"2026-01-02T03:04:05Z"},"token":"x","webdav":"x"}
+AddDeviceResponse filled {"device":{"name":"x","kind":"x","profile":"x","projects":["x"],"added_at":"2026-01-02T03:04:05Z","revoked_at":"2026-01-02T03:04:05Z","scope":{"user":"x","profile":"x"}},"token":"x","webdav":"x"}
 Status zero   {"version":"","data_dir":"","render":"","webdav":"","projects":0,"open_questions":0,"agent_launch_enabled":false,"max_active_missions":0}
 Status filled {"version":"x","data_dir":"x","render":"x","webdav":"x","http":"x","projects":1,"open_questions":1,"agent_launch_enabled":true,"max_active_missions":1,"agent_profiles":[{"id":"x","label":"x","default_model":"x","default_effort":"x","default_workflow":"x","allowed_models":["x"],"allowed_efforts":["x"]}]}
 Error zero   {"error":""}

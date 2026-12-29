@@ -85,3 +85,55 @@ func TestMiddleware_RejectsABadProfileName(t *testing.T) {
 		}
 	}
 }
+
+func serveBound(t *testing.T, bound tenancy.Scope, header string) (*httptest.ResponseRecorder, tenancy.Scope, bool) {
+	t.Helper()
+
+	var (
+		got tenancy.Scope
+		ran bool
+	)
+
+	h := tenancy.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got, _ = tenancy.FromContext(r.Context())
+		ran = true
+	}))
+
+	req := httptest.NewRequestWithContext(tenancy.WithBoundScope(t.Context(), bound), http.MethodGet, "/v1/world", nil)
+	if header != "" {
+		req.Header.Set(tenancy.ProfileHeader, header)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	return rec, got, ran
+}
+
+// INK-69 H6: a header can repeat the profile a credential is bound to and never choose another.
+func TestMiddleware_ABoundScopeCannotBeWidened(t *testing.T) {
+	t.Parallel()
+
+	bound := tenancy.Scope{User: "anna", Profile: "work"}
+
+	for _, tc := range []struct {
+		name, header string
+		code         int
+		want         tenancy.Scope
+	}{
+		{"no header is the bound profile", "", http.StatusOK, bound},
+		{"the same profile", "work", http.StatusOK, bound},
+		{"another profile", "private", http.StatusForbidden, tenancy.Scope{}},
+		{"the default profile", tenancy.DefaultProfile, http.StatusForbidden, tenancy.Scope{}},
+		{"not a slug", "../work", http.StatusBadRequest, tenancy.Scope{}},
+	} {
+		rec, got, ran := serveBound(t, bound, tc.header)
+		if rec.Code != tc.code || got != tc.want || ran != (tc.code == http.StatusOK) {
+			t.Errorf("%s: code %d scope %+v ran %v, want %d %+v", tc.name, rec.Code, got, ran, tc.code, tc.want)
+		}
+	}
+
+	if !tenancy.IsBound(tenancy.WithBoundScope(t.Context(), bound)) || tenancy.IsBound(tenancy.WithScope(t.Context(), bound)) {
+		t.Fatal("only WithBoundScope marks a scope as bound")
+	}
+}

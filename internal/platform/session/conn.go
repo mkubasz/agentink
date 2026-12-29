@@ -195,6 +195,10 @@ func (c *conn) readHello(ctx context.Context, scope tenancy.Scope) (helloFrame, 
 	}
 
 	if h.Profile != scope.Profile {
+		if tenancy.IsBound(c.reqCtx) { // a token bound to a profile asked for another one
+			return helloFrame{}, ByeUnauthorized, "the token is not bound to the profile in the hello"
+		}
+
 		return helloFrame{}, ByeProtocolError, "the hello profile differs from the profile of the request"
 	}
 

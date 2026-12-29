@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/mkubasz/agentink/internal/app/scopegate"
+	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
 
@@ -69,4 +71,26 @@ func (a *App) muxOf(r *http.Request, host *http.ServeMux, web bool) *http.ServeM
 // the profile the gate opened (ADR 0071), every other route the host's.
 func (a *App) servedBy(host *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.muxOf(r, host, false).ServeHTTP(w, r) })
+}
+
+// bindDeviceScope is the bearer's binder: the token's scope goes in the context, marked bound, so the
+// profile header can repeat it and never choose another. A client made before scopes is the default scope's.
+func bindDeviceScope(ctx context.Context, d api.Device) context.Context {
+	scope := tenancy.DefaultScope()
+	if d.Scope != nil {
+		scope = tenancy.Scope{User: d.Scope.User, Profile: d.Scope.Profile}
+	}
+
+	return tenancy.WithBoundScope(ctx, scope)
+}
+
+// confirmerFor is the answer slice of the profile's inbox, held until release: the session channel
+// answers in the profile whose socket sent the command.
+func (a *App) confirmerFor(ctx context.Context, scope tenancy.Scope) (*confirmanswer.Handler, func(), error) {
+	rt, release, err := a.runtimes.Acquire(ctx, scope)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return rt.inboxModule.Confirm(), release, nil
 }

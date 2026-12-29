@@ -24,9 +24,20 @@ import (
 func sessionClient(t *testing.T, srv *httptest.Server, token string) (*websocket.Conn, int, error) {
 	t.Helper()
 
+	return sessionClientAs(t, srv, token, "")
+}
+
+// sessionClientAs is sessionClient with an X-AgentInk-Profile header (empty: none).
+func sessionClientAs(t *testing.T, srv *httptest.Server, token, profile string) (*websocket.Conn, int, error) {
+	t.Helper()
+
 	hdr := http.Header{}
 	if token != "" {
 		hdr.Set("Authorization", "Bearer "+token)
+	}
+
+	if profile != "" {
+		hdr.Set("X-AgentInk-Profile", profile)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

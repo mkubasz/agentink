@@ -157,7 +157,7 @@ func (h *Hub) open(ctx context.Context, scope tenancy.Scope) (*runtime, error) {
 
 	d := &decider{now: h.cfg.Now, last: log.lastID()}
 
-	opts := []activation.Option{activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)), activation.WithEffect(h.effect)}
+	opts := []activation.Option{activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)), activation.WithEffect(h.effectFor(scope))}
 	if h.cfg.Mailbox > 0 {
 		opts = append(opts, activation.WithMailbox(h.cfg.Mailbox))
 	}

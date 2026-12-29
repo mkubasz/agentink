@@ -63,7 +63,7 @@ func TestScope_AProfileRouteNeedsAnExistingProfileAndCreatesNothing(t *testing.T
 		{"/v1/projects", ""},
 		{"/v1/projects", "default"},
 		{"/v1/status", ""},
-		{devicesPath, "ghost"},
+		{devicesPath, profGhost},
 		{"/healthz/live", "ghost"},
 		{"/v1/village-styles", "ghost"},
 	} {

@@ -34,6 +34,9 @@ type Deps struct {
 	Share func() publishpage.Share
 	// ShareURL returns the address readers use, for the add-device reply.
 	ShareURL func() string
+	// ProfileExists says whether a client token may be bound to the profile (INK-69 H6); nil only
+	// checks the scope's shape.
+	ProfileExists func(user, profile string) bool
 }
 
 // Module is the ink context.
@@ -60,7 +63,12 @@ func New(d Deps) *Module {
 		deviceBus = d.Bus
 	}
 
-	m.add = adddevice.New(deviceBus, m.devices, nil, d.ShareURL)
+	add := adddevice.New(deviceBus, m.devices, nil, d.ShareURL)
+	if d.ProfileExists != nil {
+		add.RequireProfile(d.ProfileExists)
+	}
+
+	m.add = add
 	m.revoke = revokedevice.New(deviceBus, m.devices, nil)
 
 	return m
