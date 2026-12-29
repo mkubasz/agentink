@@ -311,3 +311,16 @@ func dropTableStatements() []string {
 
 	return stmts
 }
+
+// SchemaSQL is the DDL of a clean index, the text a backup stores as schema.sql.
+func SchemaSQL() string { return buildSchemaSQL() }
+
+// IndexTableNames lists the tables of the index in creation order.
+func IndexTableNames() []string {
+	names := make([]string, 0, len(indexTables))
+	for _, t := range indexTables {
+		names = append(names, t.name)
+	}
+
+	return names
+}

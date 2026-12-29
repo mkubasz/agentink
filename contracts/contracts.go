@@ -98,6 +98,20 @@ var SessionNames = []string{
 	"session/v1/message",
 }
 
+// BackupNames lists the contracts of hub backup and restore (INK-52, ADR 0050 and 0051), each
+// backed by <name>.schema.json under backups/<area>/v1. They are Go-only: the Python worker does
+// not read them.
+var BackupNames = []string{
+	"backups/config/v1/config",
+	"backups/manifest/v1/manifest",
+	"backups/http/v1/run-request",
+	"backups/http/v1/restore-request",
+	"backups/events/v1/backup-started",
+	"backups/events/v1/backup-finished",
+	"backups/events/v1/backup-failed",
+	"backups/events/v1/restore-staged",
+}
+
 // sandboxDefs holds the shared definitions the sandbox contracts refer to; it
 // is a resource, not a document of its own.
 const sandboxDefs = "sandboxes/common/v1/defs"
@@ -107,7 +121,7 @@ var ErrInvalid = errors.New("contracts: document does not match the schema")
 
 // Schemas is the embedded schema set, also served to the Python side by path.
 //
-//go:embed *.schema.json sandboxes events session
+//go:embed *.schema.json sandboxes events session backups
 var Schemas embed.FS
 
 const baseURL = "https://agentink.local/contracts/"
@@ -120,10 +134,10 @@ var (
 
 func compile() {
 	c := jsonschema.NewCompiler()
-	compiled = make(map[string]*jsonschema.Schema, len(Names)+len(SandboxNames)+len(EventNames)+len(SessionNames))
+	compiled = make(map[string]*jsonschema.Schema, len(Names)+len(SandboxNames)+len(EventNames)+len(SessionNames)+len(BackupNames))
 
-	all := make([]string, 0, len(Names)+len(SandboxNames)+len(EventNames)+len(SessionNames))
-	all = append(append(append(append(all, Names...), SandboxNames...), EventNames...), SessionNames...)
+	all := make([]string, 0, len(Names)+len(SandboxNames)+len(EventNames)+len(SessionNames)+len(BackupNames))
+	all = append(append(append(append(append(all, Names...), SandboxNames...), EventNames...), SessionNames...), BackupNames...)
 
 	for _, name := range append(all, sandboxDefs) {
 		raw, err := Schemas.ReadFile(name + ".schema.json")

@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/backups/config/v1/config.schema.json",
+  "title": "Backup settings (instance/backup.yaml)",
+  "description": "The YAML settings file of INK-52 (ADR 0051), validated as JSON. Credentials are secret references (secret:env:, secret:file:, secret:pm:), never values; the key of the always-on age encryption (ADR 0050 decision 5) is a reference too, and key_id is an owner-chosen label.",
+  "type": "object",
+  "required": [
+    "targets",
+    "encryption"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "targets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "retention": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "keep"
+              ],
+              "properties": {
+                "keep": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 36500
+                }
+              }
+            }
+          }
+        },
+        "sftp": {
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host": {
+              "type": "string",
+              "minLength": 1
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "user": {
+              "type": "string",
+              "minLength": 1
+            },
+            "dir": {
+              "type": "string",
+              "minLength": 1
+            },
+            "auth": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "password": {
+                  "type": "string",
+                  "pattern": "^secret:(env|file|pm):[^\\s]+$",
+                  "description": "A secret reference, never a value (ADR 0051)."
+                },
+                "private_key": {
+                  "type": "string",
+                  "pattern": "^secret:(env|file|pm):[^\\s]+$",
+                  "description": "A secret reference, never a value (ADR 0051)."
+                }
+              }
+            },
+            "host_key": {
+              "type": "string",
+              "pattern": "^SHA256:[A-Za-z0-9+/]{43}=?$",
+              "description": "Pinned host key fingerprint; there is no skip-verify switch."
+            },
+            "retention": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "keep"
+              ],
+              "properties": {
+                "keep": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 36500
+                }
+              }
+            }
+          }
+        },
+        "s3": {
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "endpoint": {
+              "type": "string",
+              "pattern": "^https://"
+            },
+            "region": {
+              "type": "string",
+              "minLength": 1
+            },
+            "bucket": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prefix": {
+              "type": "string"
+            },
+            "path_style": {
+              "type": "boolean"
+            },
+            "access_key": {
+              "type": "string",
+              "pattern": "^secret:(env|file|pm):[^\\s]+$",
+              "description": "A secret reference, never a value (ADR 0051)."
+            },
+            "secret_key": {
+              "type": "string",
+              "pattern": "^secret:(env|file|pm):[^\\s]+$",
+              "description": "A secret reference, never a value (ADR 0051)."
+            },
+            "retention": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "keep"
+              ],
+              "properties": {
+                "keep": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 36500
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      }
+    },
+    "encryption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "key_id"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^secret:(env|file|pm):[^\\s]+$",
+          "description": "A secret reference, never a value (ADR 0051)."
+        },
+        "key_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        }
+      }
+    }
+  }
+}

@@ -79,6 +79,9 @@ var inventory = []Entry{
 		Name: "host", Kind: KindForeign, Writer: "daemon (agentink-cli host): identity, spool, ledger, missions, questions",
 		Note: "state of the remote-host daemon, which uses its own data directory; its projects/ root is a different thing from the hub's", Unsure: true,
 	},
+	{Name: "backups", Kind: KindRuntime, Writer: "backups local target (layout.BackupsDir)", Note: "INK-52 backup sets; never moved, never swept into a set"},
+	{Name: "backup-stage", Kind: KindRuntime, Writer: "backups run (layout.BackupStageDir)", Note: "temporary files of a backup run"},
+	{Name: "restore-pending", Kind: KindRuntime, Writer: "backups restore (layout.RestorePendingDir)", Note: "a verified restore waiting for the next start"},
 	{Name: instanceName, Kind: KindInstance, Writer: "tenancy.InstanceDir (new layout)", Note: "already in the new layout"},
 	{Name: "users", Kind: KindProfile, Writer: "tenancy.Scope.Dir (new layout; the session log is written there already)", Note: "already in the new layout"},
 }

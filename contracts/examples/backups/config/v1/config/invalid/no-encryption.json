@@ -1,0 +1,7 @@
+{
+  "targets": {
+    "local": {
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "targets": {
+    "local": {
+      "enabled": true
+    }
+  },
+  "encryption": {
+    "enabled": false,
+    "key": "secret:env:K",
+    "key_id": "a"
+  }
+}

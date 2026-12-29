@@ -672,3 +672,105 @@ func assertNoTransitiveDuckDB(t *testing.T, root string) {
 		}
 	}
 }
+
+// backupsRoot is the backups context (INK-52, ADR 0050).
+const backupsRoot = "internal/backups"
+
+// backupFiles walks the non-test Go files of the backups context.
+func backupFiles(t *testing.T, visit func(rel, pkgDir, path string)) {
+	t.Helper()
+
+	root := filepath.Join("..", "..")
+
+	err := filepath.WalkDir(filepath.Join(root, backupsRoot), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+
+		rel, _ := filepath.Rel(root, path)
+		visit(rel, filepath.ToSlash(filepath.Dir(rel)), path)
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestArch_BackupsDomainIsPure: the domain does no file, network, process or database I/O of its own;
+// the ports carry it (ADR 0001, INK-52).
+func TestArch_BackupsDomainIsPure(t *testing.T) {
+	t.Parallel()
+
+	impure := []string{"os", "os/exec", "net", "net/http", "database/sql", "path/filepath", "io/ioutil"}
+
+	backupFiles(t, func(rel, pkgDir, path string) {
+		if pkgDir != backupsRoot+"/domain" {
+			return
+		}
+
+		for _, imp := range imports(t, path) {
+			if slices.Contains(impure, imp) || strings.Contains(imp, "internal/platform/duckindex") || strings.Contains(imp, "duckdb-go") {
+				t.Errorf("%s imports %s: the backups domain is pure", rel, imp)
+			}
+		}
+	})
+}
+
+// TestArch_BackupsOnlyTheSnapshotterTouchesDuckDB: agentink-cli and the clients never link DuckDB
+// (ADR 0012, ADR 0071); inside the context only the snapshotter reaches the index.
+func TestArch_BackupsOnlyTheSnapshotterTouchesDuckDB(t *testing.T) {
+	t.Parallel()
+
+	backupFiles(t, func(rel, pkgDir, path string) {
+		for _, imp := range imports(t, path) {
+			if (strings.Contains(imp, "internal/platform/duckindex") || strings.Contains(imp, "duckdb-go")) && pkgDir != backupsRoot+"/snapshot" {
+				t.Errorf("%s imports %s: only internal/backups/snapshot may reach the index", rel, imp)
+			}
+		}
+	})
+}
+
+// TestArch_BackupsNeverHandJoinTheDataDirectory: every path under the data directory comes from
+// internal/platform/layout (INK-69 H1), so a backup cannot disagree with the hub about where data lives.
+func TestArch_BackupsNeverHandJoinTheDataDirectory(t *testing.T) {
+	t.Parallel()
+
+	backupFiles(t, func(rel, _, path string) {
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Join" {
+				return true
+			}
+
+			for _, a := range call.Args {
+				if strings.Contains(strings.ToLower(exprName(a)), "datadir") {
+					t.Errorf("%s hand-joins the data directory; use internal/platform/layout", rel)
+				}
+			}
+
+			return true
+		})
+	})
+}
+
+func exprName(e ast.Expr) string {
+	switch v := e.(type) {
+	case *ast.Ident:
+		return v.Name
+	case *ast.SelectorExpr:
+		return exprName(v.X) + "." + v.Sel.Name
+	}
+
+	return ""
+}

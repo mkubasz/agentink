@@ -1,0 +1,11 @@
+{
+  "targets": {
+    "local": {
+      "enabled": true
+    }
+  },
+  "encryption": {
+    "key": "AGE-SECRET-KEY-1ABC",
+    "key_id": "a"
+  }
+}

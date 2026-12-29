@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/backups/http/v1/restore-request.schema.json",
+  "title": "Stage a restore",
+  "description": "The typed confirmation names the set: confirm must equal set_id (checked by the handler).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "set_id",
+    "target",
+    "scope",
+    "confirm"
+  ],
+  "properties": {
+    "set_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$"
+    },
+    "target": {
+      "enum": [
+        "local",
+        "sftp",
+        "s3"
+      ]
+    },
+    "confirm": {
+      "type": "string"
+    },
+    "scope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "instance"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "user",
+            "profile"
+          ],
+          "properties": {
+            "kind": {
+              "const": "profile"
+            },
+            "user": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "profile": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

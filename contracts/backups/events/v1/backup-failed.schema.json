@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/backups/events/v1/backup-failed.schema.json",
+  "title": "BackupFailed data",
+  "x-event-type": "BackupFailed",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "error"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "error": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

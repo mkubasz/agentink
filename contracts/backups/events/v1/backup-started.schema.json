@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/backups/events/v1/backup-started.schema.json",
+  "title": "BackupStarted data",
+  "x-event-type": "BackupStarted",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "targets"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "local",
+          "sftp",
+          "s3"
+        ]
+      }
+    }
+  }
+}

@@ -83,6 +83,12 @@ func (i Instance) ProjectsDir() string { return filepath.Join(i.dir, projectsNam
 // HubProject is instance/projects/hub: devices, hosts and world selections.
 func (i Instance) HubProject() string { return filepath.Join(i.ProjectsDir(), hubProjectName) }
 
+// BackupSettings is instance/backup.yaml, the source of truth of the backup settings (INK-52, ADR 0051).
+func (i Instance) BackupSettings() string { return filepath.Join(i.dir, "backup.yaml") }
+
+// BackupHistory is instance/backup-history.jsonl, one line per backup run (ADR 0051).
+func (i Instance) BackupHistory() string { return filepath.Join(i.dir, "backup-history.jsonl") }
+
 // Entries maps each old top-level name of the data directory that moves to the
 // instance to its new path. It is the resolver's side of the migration inventory.
 func (i Instance) Entries() map[string]string {
@@ -212,3 +218,23 @@ func BackupDir(dataDir, backupStamp string) (string, error) {
 
 	return filepath.Join(clean+".backup", backupStamp), nil
 }
+
+// The three top-level directories of the backup feature (INK-52). They sit beside instance/ and
+// users/, never inside them, because a backup sweeps those two and a restore replaces parts of them.
+const (
+	backupsName        = "backups"
+	backupStageName    = "backup-stage"
+	restorePendingName = "restore-pending"
+)
+
+// BackupsDir is <data>/backups, the default directory of the local backup target.
+func BackupsDir(dataDir string) string { return filepath.Join(dataDir, backupsName) }
+
+// BackupStageDir is <data>/backup-stage, where a run puts its temporary files (index export, sealed parts).
+func BackupStageDir(dataDir string) string { return filepath.Join(dataDir, backupStageName) }
+
+// RestorePendingDir is <data>/restore-pending, where a verified restore waits for the next start.
+func RestorePendingDir(dataDir string) string { return filepath.Join(dataDir, restorePendingName) }
+
+// UsersDir is <data>/users, the parent of every user's profiles.
+func UsersDir(dataDir string) string { return filepath.Join(dataDir, "users") }

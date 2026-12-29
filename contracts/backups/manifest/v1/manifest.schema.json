@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/backups/manifest/v1/manifest.schema.json",
+  "title": "Backup set manifest",
+  "description": "manifest.json of one set (ADR 0050): one set per instance with an instance part and a part per profile. It is the last object written (the commit marker) and holds names, sizes, counts and checksums, never content or a key.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "id",
+    "created_at",
+    "hub_version",
+    "duckdb_version",
+    "cipher",
+    "parts",
+    "profiles"
+  ],
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "hub_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "duckdb_version": {
+      "type": "string"
+    },
+    "cipher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key_id"
+      ],
+      "properties": {
+        "name": {
+          "const": "age"
+        },
+        "key_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "wrapped_key": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "With a passphrase: the per-set age identity, itself encrypted with the passphrase (age scrypt). Not a secret on its own."
+        }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "kind",
+          "size",
+          "sha256",
+          "plain_size",
+          "plain_sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^(instance|users/[a-z0-9][a-z0-9-]{0,63}/profiles/[a-z0-9][a-z0-9-]{0,63})/.+$",
+            "not": {
+              "pattern": "(^|/)\\.\\.(/|$)"
+            },
+            "description": "Logical path in the set; the stored object is path + .age."
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "settings",
+              "index",
+              "schema"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bytes as stored (encrypted)."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "plain_size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "plain_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "mode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 511
+          }
+        }
+      }
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "user",
+          "profile",
+          "index"
+        ],
+        "properties": {
+          "user": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+          },
+          "profile": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+          },
+          "index": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "ok",
+                  "missing",
+                  "failed"
+                ]
+              },
+              "note": {
+                "type": "string"
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "tables": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "rows",
+                    "columns"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "rows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "type"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "type": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
