@@ -1,7 +1,6 @@
 package app
 
 import (
-	"path/filepath"
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
@@ -17,17 +16,17 @@ import (
 )
 
 func (a *App) initKnowledge() error {
-	store, err := knowledgedomain.OpenStore(filepath.Join(a.cfg.DataDir, "decision-graph.jsonl"))
+	store, err := knowledgedomain.OpenStore(a.profilePaths.DecisionGraph())
 	if err != nil {
 		return err
 	}
 
-	reportStore, err := knowledgereport.OpenReportStore(filepath.Join(a.cfg.DataDir, "business-reports.jsonl"))
+	reportStore, err := knowledgereport.OpenReportStore(a.profilePaths.BusinessReports())
 	if err != nil {
 		return err
 	}
 
-	scoutReports := scoutdomain.NewReportStore(a.cfg.DataDir)
+	scoutReports := scoutdomain.NewReportStore(a.profilePaths.Dir())
 
 	a.knowledgeStore = store
 	a.knowledgeHandler = knowledgemanage.New(knowledgemanage.Options{

@@ -17,6 +17,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
+	"github.com/mkubasz/agentink/internal/platform/layout"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 )
@@ -36,7 +37,7 @@ var EnsureAgyHooks = observed.EnsureAgyHooks
 // ObservedScoutLauncher is the Scout launcher the hub builds, over rt wrapped
 // as app.New wraps the Rex runtime (G8).
 func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt runtime.Runtime) scoutdomain.Launcher {
-	a := &App{HostRuntime: &HostRuntime{cfg: cfg, logger: logger}}
+	a := &App{HostRuntime: &HostRuntime{cfg: cfg, logger: logger, instancePaths: layout.NewInstance(cfg.DataDir)}}
 
 	return scoutlauncher.New(true, profiles.DefaultProfilesCatalog(), a.observe(rt))
 }
@@ -92,3 +93,5 @@ func (a *App) WebPattern(r *http.Request) string {
 
 	return pattern
 }
+
+func timeNow() time.Time { return time.Now() }

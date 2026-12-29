@@ -83,7 +83,7 @@ func TestE2E_AskToDelivery(t *testing.T) {
 	assertSpecAnswered(t, specPath)
 	assertPromptCarriesNoAnswer(t, adapter.lastPrompt(), asked.QuestionID)
 	assertAgentReadsAnswer(t, ink, env, repo, asked.QuestionID)
-	assertChain(t, filepath.Join(dataDir, "projects", "shop", "events.jsonl"))
+	assertChain(t, profilePath(dataDir, "projects", "shop", "events.jsonl"))
 }
 
 // 1. The spec file holds the answer in the owner's words, the decision line
@@ -168,7 +168,7 @@ func uploadInk(t *testing.T, a *app.App, ink string, env []string, repo, dataDir
 		t.Fatalf("device add: %v", err)
 	}
 
-	published, err := filepath.Glob(filepath.Join(dataDir, "dav", "Ink", "shop", "*.pdf"))
+	published, err := filepath.Glob(instancePath(dataDir, "dav", "Ink", "shop", "*.pdf"))
 	if err != nil || len(published) != 1 {
 		t.Fatalf("published pages on the share: %v (%v)", published, err)
 	}

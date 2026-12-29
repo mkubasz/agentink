@@ -107,9 +107,48 @@ Status (2026-12-28, INK-69 H2a and H2b): `internal/app` has `HostRuntime` (`host
 profile is opened through `tenancy.Registry` and held for the life of the hub. Only the default scope opens, and the on-disk layout is unchanged. Devices, hosts and
 their modules are still built on the profile bus until the instance store (H2c).
 
+Status (2026-12-29, INK-69 H2c): the instance has its own event log, `instance/projects/hub/events.jsonl` (`eventlog.Store` opened by `HostRuntime.openInstance`), and a small bus, `hostBus`.
+Device and machine events (`DeviceAdded`, `DeviceRevoked`, the `Host*` events) are published on it; the `ink` devices projection, the `hosts` module and the relay-branch reaction
+subscribe to it, so `devices`, `hosts` and `hostsModule` no longer depend on any profile's bus. The pages projection, ingest and the publish-page reaction stay on the profile bus
+(`inkmodule.Deps.DeviceBus` and `RegisterDeviceProjection` / `RegisterPageProjection` are the split). A restart replays the instance log before the profile log. World selection is a profile
+event: `WorldSelected` is published on the profile's bus and stays in the profile's log (the spec's `ProfileWorldAssigned` is this event's meaning, not a second type: a rename would change the
+event contract for no behaviour; Clarify Q24). Panel streams still show instance events: `hostBus` also feeds the default profile's SSE broker until profiles have streams of their own (H4).
+
 Size note (2026-12-28): `internal/app` stays under the 3000-line package ceiling without an exception. The knowledge auto-enrichment worker and the Steward completer, which read nothing
 from `App`, moved to `internal/app/knowledgebridge` (`AutoWorker`, `StewardCompleter`); the composition root builds them and orders reuses the completer. The runtime types stay in
 `internal/app` because every `App` method reaches them. No diagram changes: both pieces were already boxes inside the composition root.
+
+Design (2026-12-29, INK-69 H3, before the code):
+
+- **Layout is wired.** `app.New` builds one `layout.Instance` (`HostRuntime`) and one `layout.Profile` per `ProfileRuntime`; every store of the instance or of a profile gets its path from them. A lint-style test
+  (`TestNoHandJoinedDataDir`) parses the non-test files of `internal/app` and fails for any `filepath.Join` whose first argument names `DataDir`, except a small explicit allow-list of host-level runtime
+  directories (`render/`, the typst cache). The hub never reads the old layout: `app.New` refuses a data directory that has `projects/` and no `instance/layout.json` (naming `agentink-cli instance migrate`),
+  and writes `instance/layout.json` (version 2) and the default profile's `profile.json` on a fresh directory.
+- **The opener is the real one.** `profileOpener` resolves the scope with `layout.NewProfile`. The default profile is created on first use; any other profile must already exist on disk (`profile.json`), else
+  `ErrProfileNotFound`, and no directory is ever created by an open (Q9 = A). A profile that exists but whose modules this build cannot compose yet answers `errProfileNotComposed`: composing a second profile is
+  slice H5, together with `POST /v1/profiles` and the isolation suite, so until then only the default scope can be reached.
+- **Idle close.** `tenancy.Registry` gets `SetBusy(func(T) bool)` and a closing tombstone: while `CloseIdle` closes a runtime, an `Acquire` for the same scope waits for the close to finish and then opens a fresh one
+  (two DuckDB handles on one file would fail). A runtime is busy when it has a use (a request, an SSE stream, a channel socket: every profile route holds one for its whole duration in H4) or a mission that is
+  active or in flight. `agentinkd` runs the sweeper as a managed `lifecycleUnit` (`profile-idle`): a ticker, `AGENTINK_PROFILE_IDLE` (default 15 minutes, Q6 = A; `0` or `off` turns it off), joined into the one
+  bounded shutdown. The hub holds the default profile's use for its whole life, so today the sweeper closes nothing in a running hub; the machinery is proven with a stand-in runtime and a real `ProfileRuntime` in tests.
+- **DuckDB budget.** `duckindex.OpenWith` applies `SET memory_limit` and `SET threads` after the file opens; `AGENTINK_DUCKDB_MEMORY_LIMIT` (default `512MB`, validated as a number and a unit so it can be put in a statement)
+  and `AGENTINK_DUCKDB_THREADS` (default 2) feed it.
+- **Close order.** Workers and modules stop first (they reach host parts), then the profile (index, then store), then the instance log, which every profile's writers may still use until they stop.
+
+Status (H4 built, 2026-12-29). Design as built:
+
+- **Every route has a class.** `internal/app/scopegate` holds the table `route -> class` (it lives outside `internal/app` to keep that package under its size ceiling, Q19): `public` (liveness and readiness: no
+  scope, no runtime), `host` (process-level, no profile data: the folder picker, village styles, prompt transform, the DuckPGQ installer), `instance` (the device and machine registries, the credential
+  vaults of Steward and Scout: shared by every profile, no runtime) and `profile` (everything that reads or writes a profile's world, including `/v1/events` and the session channel `GET /v1/session`).
+  `TestRoutesScope_Golden` reads every pattern registered in the hub's source (the same scan as the route golden) and fails for a route with no class and for a class without a route, so a new
+  route cannot ship unclassified; `testdata/routes_scope.golden` lists them.
+- **The gate.** `scopegate.Gate(match, acquire, next)` wraps the four handlers of the hub (socket, loopback web, shell socket, remote). `tenancy.Middleware` puts the `Scope` in the context (a bad
+  `X-AgentInk-Profile` is `400`); the gate asks the mux which pattern the request matches, looks up its class, and for a `profile` route acquires the scope's `ProfileRuntime` from the registry and
+  holds it until the handler returns, so a request, an SSE stream and a channel socket each keep the runtime out of `CloseIdle`. A profile that does not exist is `404` with no directory created
+  (Q9 = A). A request with no header is the default profile, so existing clients are unchanged.
+- **What takes its store from the request's runtime.** The gate puts the runtime in the context (`profileFrom(ctx)`): `GET /v1/events` serves the request's runtime's own `SSEBroker`, and `/v1/status` counts
+  the request's profile. Module routes are still bound at construction to the default profile's module instances, because only that profile is composed; H5 builds the second composition and moves their
+  registration into a mux per runtime, behind the same gate and class table. This is stated, not hidden: until H5 no request can name another profile that exists.
 
 Rules: a profile that does not exist is `404` (only `POST /v1/profiles` creates one); a runtime with an open request, SSE stream, channel socket or running mission is not idle; the header never reaches
 another user; `client` tokens are bound to user and profile in rollout step (d); every route is classified host, profile, instance or public in the `routes_scope` golden.
@@ -142,7 +181,7 @@ Detection by `instance/layout.json`. Automatic at hub start by default (`AGENTIN
 | Resume | `Run` | re-plans from the disk under the lock; crash tests stop after every durable step and compare with an uninterrupted run |
 | Rollback | `Rollback`, `--rollback` | verifies the checksum, removes the archive's top-level paths plus `users/` and `instance/`, unpacks; after `done` it needs `--force` (it drops what was written since) |
 | CLI | `agentink-cli instance migrate [--dry-run] [--rollback [--force]] [--backup-dir D]` | offline; `--dry-run` writes nothing; a conflict exits 1 with the reason |
-| Hub hook | `cmd/agentinkd` `migrateLayout` | before `app.New`, under the data lock; `AGENTINK_MIGRATE_ON_START` (**default off until H3 and H4**); `AGENTINK_AUTO_MIGRATE=off` refuses and names the command |
+| Hub hook | `cmd/agentinkd` `migrateLayout` | before `app.New`, under the data lock; `AGENTINK_MIGRATE_ON_START` (**default on since H4**); `AGENTINK_AUTO_MIGRATE=off` refuses and names the command |
 | Readers | `agentink-cli spec sync --preset` | follows `instance/layout.json` to the default profile's `workflows/` until the layout resolver (H1) replaces the seam |
 
 #### Path inventory and the planner (INK-69 slice M1)
@@ -175,9 +214,9 @@ returns the profile paths (`profile.json`, `projects/<slug>`, `decision-graph.js
 (`{"version":2}`; absent means version 1, the old layout; a higher version is `ErrNewer`; the write is atomic). `layout.BackupDir` places the whole-directory backup beside the data directory.
 A test asserts that every destination in `migrate.Inventory()` is produced by the resolver, so the two cannot drift.
 
-How it is wired (H3 and H4, not done): `app.New` builds one `layout.Instance` and, per `ProfileRuntime`, one `layout.Profile`, and passes the paths to the stores in place of
+How it is wired (H3, built 2026-12-29): `app.New` builds one `layout.Instance` and, per `ProfileRuntime`, one `layout.Profile`, and passes the paths to the stores in place of
 `filepath.Join(cfg.DataDir, ...)` (`knowledge.go`, `orders.go`, `workspace.go`, the activity log, `hosts.go`, `hooks.go`, `openAuxiliaryVaults`, the workflow directory). The CLI's `spec sync` takes
-`Profile.Workflows()` for its `--profile`. Until then the hub keeps reading the old layout; after M3 moves the files, the call sites must already use the resolver, so H3 lands before M3 is enabled by default.
+`Profile.Workflows()` for its `--profile`. The hub reads only the new layout: `app.New` refuses the old one (`ErrOldLayout`). `TestNoHandJoinedDataDir` keeps the call sites on the resolver.
 
 ## Open points (from the spec's Clarify)
 

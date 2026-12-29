@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -23,7 +22,7 @@ import (
 const eventOrdersUpdated = "OrdersUpdated"
 
 func (a *App) initOrders() error {
-	store, err := ordersdomain.OpenStore(filepath.Join(a.cfg.DataDir, "orders.json"))
+	store, err := ordersdomain.OpenStore(a.profilePaths.Orders())
 	if err != nil {
 		return err
 	}

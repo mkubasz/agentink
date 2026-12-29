@@ -31,6 +31,9 @@ func New(d Deps) *Module {
 	return &Module{selection: sel, handler: selectworld.New(d.Bus, sel, nil), guard: d.Guard}
 }
 
+// Seed gives the selection the profile's recorded world until the first selection event.
+func (m *Module) Seed(world string) { m.selection.Seed(world) }
+
 // RegisterProjections subscribes the selection, which only reads WorldSelected.
 func (m *Module) RegisterProjections(b *bus.Bus) {
 	b.Subscribe("worlds.selection", m.selection.Apply, domain.EventWorldSelected)

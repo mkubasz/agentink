@@ -55,8 +55,8 @@ type Options struct {
 	// Force allows a rollback of a finished migration.
 	Force bool
 
-	// step is called after each durable action (test seam: a returned error stands for a crash).
-	step func(name string) error
+	// AfterStep is called after each durable action (a test seam: a returned error stands for a crash).
+	AfterStep func(name string) error
 }
 
 func (o Options) scope() tenancy.Scope {
@@ -98,11 +98,11 @@ func (o Options) checkBackup() error {
 }
 
 func (o Options) mark(name string) error {
-	if o.step == nil {
+	if o.AfterStep == nil {
 		return nil
 	}
 
-	return o.step(name)
+	return o.AfterStep(name)
 }
 
 // BackupParent is the default directory of the backups of dataDir: "<data>.backup" beside it,
@@ -210,6 +210,10 @@ func (r *runner) run(ctx context.Context) error {
 	}
 
 	if err := r.cleanup(); err != nil {
+		return err
+	}
+
+	if err := r.seedProfileHub(); err != nil {
 		return err
 	}
 

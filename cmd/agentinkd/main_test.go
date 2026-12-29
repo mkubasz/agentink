@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -108,5 +109,34 @@ func TestMain_LaunchFlagsPreserveEnvWhenOmittedViaFsVisit(t *testing.T) {
 	code := run(context.Background(), []string{"--max-active-missions=0"}, &bytes.Buffer{}, &stderr)
 	if code != 2 || !strings.Contains(stderr.String(), "--max-active-missions") {
 		t.Fatalf("non-positive --max-active-missions: code=%d stderr=%q", code, stderr.String())
+	}
+}
+
+func TestParseFlags_ProfileIdle(t *testing.T) {
+	t.Parallel()
+
+	for arg, want := range map[string]time.Duration{"5m": 5 * time.Minute, "0": 0, "off": 0, "90s": 90 * time.Second} {
+		f, err := parseFlags([]string{"--profile-idle", arg}, io.Discard)
+		if err != nil || !f.profileIdleSet || f.profileIdle != want {
+			t.Errorf("--profile-idle %s = %v set=%v err=%v, want %v", arg, f.profileIdle, f.profileIdleSet, err, want)
+		}
+
+		cfg := config.Config{ProfileIdle: time.Hour}
+		applyFlags(&cfg, f)
+
+		if cfg.ProfileIdle != want {
+			t.Errorf("--profile-idle %s left the config at %v", arg, cfg.ProfileIdle)
+		}
+	}
+
+	for _, bad := range []string{"soon", "-5m"} {
+		if _, err := parseFlags([]string{"--profile-idle=" + bad}, io.Discard); err == nil {
+			t.Errorf("--profile-idle %s was accepted", bad)
+		}
+	}
+
+	f, err := parseFlags(nil, io.Discard)
+	if err != nil || f.profileIdleSet {
+		t.Fatalf("an omitted flag must not override the environment: %+v %v", f, err)
 	}
 }

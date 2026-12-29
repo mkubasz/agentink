@@ -60,7 +60,7 @@ func TestZeroConfigInjectsNoHooks(t *testing.T) {
 
 	t.Cleanup(func() { _ = a.Close() })
 
-	if _, err := os.Stat(filepath.Join(dataDir, "hooks")); !os.IsNotExist(err) {
+	if _, err := os.Stat(instancePath(dataDir, "hooks")); !os.IsNotExist(err) {
 		t.Fatalf("hooks dir exists on a zero config: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package config_test
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/config"
 )
@@ -121,7 +122,7 @@ func TestConfig_AgentLaunchDefaultsAndEnv(t *testing.T) {
 		t.Fatalf("defaults = (%v, %d), want (false, 4)", cfg.EnableAgentLaunch, cfg.MaxActiveMissions)
 	}
 
-	if cfg.ProfilesFile != "/data/profiles.json" || cfg.SkillsFile != "/data/skills.json" {
+	if cfg.ProfilesFile != "/data/instance/profiles.json" || cfg.SkillsFile != "/data/instance/skills.json" {
 		t.Fatalf("default files = (%q, %q)", cfg.ProfilesFile, cfg.SkillsFile)
 	}
 
@@ -155,14 +156,47 @@ func TestResolve_MigrationSwitchesDefaultToOffAndOn(t *testing.T) {
 		return cfg
 	}
 
-	if cfg := get(nil); cfg.MigrateOnStart != defaultOff || cfg.AutoMigrate != "on" {
+	if cfg := get(nil); cfg.MigrateOnStart != "on" || cfg.AutoMigrate != "on" {
 		t.Fatalf("defaults: migrate-on-start=%q auto-migrate=%q", cfg.MigrateOnStart, cfg.AutoMigrate)
 	}
 
-	cfg := get(map[string]string{config.EnvMigrateOnStart: " ON ", config.EnvAutoMigrate: "Off"})
-	if cfg.MigrateOnStart != "on" || cfg.AutoMigrate != defaultOff {
+	cfg := get(map[string]string{config.EnvMigrateOnStart: " OFF ", config.EnvAutoMigrate: "Off"})
+	if cfg.MigrateOnStart != defaultOff || cfg.AutoMigrate != defaultOff {
 		t.Fatalf("from the environment: %q %q", cfg.MigrateOnStart, cfg.AutoMigrate)
 	}
 }
 
 const defaultOff = "off"
+
+func TestResolve_ProfileIdleAndDuckBudget(t *testing.T) {
+	t.Parallel()
+
+	get := func(env map[string]string) (config.Config, error) {
+		return config.Resolve(t.TempDir(), "", func(k string) string { return env[k] })
+	}
+
+	cfg, err := get(nil)
+	if err != nil || cfg.ProfileIdle != 15*time.Minute || cfg.DuckMemoryLimit != "512MB" || cfg.DuckThreads != 2 {
+		t.Fatalf("defaults: %+v, %v", cfg, err)
+	}
+
+	cfg, err = get(map[string]string{config.EnvProfileIdle: "5m", config.EnvDuckMemoryLimit: "1GiB", config.EnvDuckThreads: "4"})
+	if err != nil || cfg.ProfileIdle != 5*time.Minute || cfg.DuckMemoryLimit != "1GiB" || cfg.DuckThreads != 4 {
+		t.Fatalf("from the environment: %+v, %v", cfg, err)
+	}
+
+	if cfg, err = get(map[string]string{config.EnvProfileIdle: defaultOff}); err != nil || cfg.ProfileIdle != 0 {
+		t.Fatalf("off: %v, %v", cfg.ProfileIdle, err)
+	}
+
+	for _, env := range []map[string]string{
+		{config.EnvProfileIdle: "soon"},
+		{config.EnvProfileIdle: "-1m"},
+		{config.EnvDuckThreads: "0"},
+		{config.EnvDuckMemoryLimit: "1GB'; --"},
+	} {
+		if _, err := get(env); err == nil {
+			t.Errorf("%v was accepted", env)
+		}
+	}
+}

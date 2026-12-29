@@ -184,6 +184,10 @@ func (p Profile) Entries() map[string]string {
 	}
 }
 
+// LegacyProjectsDir is <data>/projects, where the old single-profile layout kept every project log. It
+// exists only before the migration; the hub refuses to start while it does and layout.json does not.
+func LegacyProjectsDir(dataDir string) string { return filepath.Join(dataDir, projectsName) }
+
 // BackupDir is where the whole-directory backup of a migration goes (Q7 = B): a
 // sibling of the data directory, <data>.backup/<stamp>, so the backup is never
 // inside what it copies. The stamp must be a single safe path element.

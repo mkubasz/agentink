@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
 
 // Env names the environment variables the hub and the CLI read.
@@ -30,6 +33,9 @@ const (
 	EnvMigrateOnStart    = "AGENTINK_MIGRATE_ON_START"
 	EnvAutoMigrate       = "AGENTINK_AUTO_MIGRATE"
 	EnvMigrateBackupDir  = "AGENTINK_MIGRATE_BACKUP_DIR"
+	EnvProfileIdle       = "AGENTINK_PROFILE_IDLE"
+	EnvDuckMemoryLimit   = "AGENTINK_DUCKDB_MEMORY_LIMIT"
+	EnvDuckThreads       = "AGENTINK_DUCKDB_THREADS"
 	EnvObsidianVault     = "AGENTINK_OBSIDIAN_VAULT"
 	EnvObsidianBin       = "AGENTINK_OBSIDIAN_BIN"
 	EnvRex               = "AGENTINK_REX"
@@ -57,6 +63,9 @@ const (
 	RenderOff                = "off"
 	LogFormatText            = "text"
 	LogFormatJSON            = "json"
+	DefaultProfileIdle       = 15 * time.Minute
+	DefaultDuckMemoryLimit   = "512MB"
+	DefaultDuckThreads       = 2
 	DefaultHTTPListen        = "127.0.0.1:11975"
 	DefaultMaxActiveMissions = 4
 )
@@ -106,13 +115,20 @@ type Config struct {
 	// zero-value test configs never start the worker; the environment default is "on").
 	SessionBridge string
 	// MigrateOnStart makes the hub check the layout of its data directory at start ("on" or "off";
-	// the default is "off" until the hub reads the instance and profile layout, INK-69 H3 and H4).
-	// With it off the hub starts on the old layout as before and never migrates.
+	// the default is "on" since INK-69 H4; an empty value, as in a zero-value test config, is off).
+	// With it off the hub never looks at the layout and never migrates.
 	MigrateOnStart string
 	// AutoMigrate says what the hub does on the old layout when MigrateOnStart is on: "on" migrates
 	// it (backup first), "off" refuses to start and names `agentink-cli instance migrate`
 	// (INK-69, section D, point 3; the default is "on").
 	AutoMigrate string
+	// ProfileIdle is how long a profile runtime with no request, stream, socket or active mission
+	// stays open before the hub closes it (INK-69 H3, Q6 = A: 15 minutes). Zero means never.
+	ProfileIdle time.Duration
+	// DuckMemoryLimit and DuckThreads bound every open DuckDB index (one per profile); empty and
+	// zero keep DuckDB's defaults, which is what a zero-value Config in a test gets.
+	DuckMemoryLimit string
+	DuckThreads     int
 	// MigrateBackupDir is the directory that holds the pre-migration backups (one subdirectory
 	// per run); empty means "<data>.backup" beside the data directory. It may not be inside DataDir.
 	MigrateBackupDir string
@@ -217,8 +233,11 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		RemoteTLSKey:      strings.TrimSpace(getenv(EnvRemoteTLSKey)),
 		RemoteTLSProxy:    parseBoolToggle(getenv(EnvRemoteTLSProxy)),
 		SessionBridge:     first(getenv(EnvSessionBridge), "on"),
-		MigrateOnStart:    strings.ToLower(first(strings.TrimSpace(getenv(EnvMigrateOnStart)), "off")),
+		MigrateOnStart:    strings.ToLower(first(strings.TrimSpace(getenv(EnvMigrateOnStart)), "on")),
 		MigrateBackupDir:  strings.TrimSpace(getenv(EnvMigrateBackupDir)),
+		ProfileIdle:       DefaultProfileIdle,
+		DuckMemoryLimit:   first(strings.TrimSpace(getenv(EnvDuckMemoryLimit)), DefaultDuckMemoryLimit),
+		DuckThreads:       DefaultDuckThreads,
 		AutoMigrate:       strings.ToLower(first(strings.TrimSpace(getenv(EnvAutoMigrate)), "on")),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),
@@ -255,6 +274,10 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		cfg.MaxActiveMissions = n
 	}
 
+	if err := applyDurations(&cfg, getenv); err != nil {
+		return Config{}, err
+	}
+
 	watch, err := ParseWatch(getenv(EnvWatch))
 	if err != nil {
 		return Config{}, err
@@ -270,17 +293,44 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 	return cfg, nil
 }
 
+// applyDurations reads the profile idle time and the DuckDB thread count.
+func applyDurations(cfg *Config, getenv func(string) string) error {
+	if raw := strings.TrimSpace(getenv(EnvProfileIdle)); raw != "" {
+		if strings.EqualFold(raw, "off") {
+			cfg.ProfileIdle = 0
+		} else {
+			d, err := time.ParseDuration(raw)
+			if err != nil || d < 0 {
+				return fmt.Errorf("config: invalid %s %q: want a duration such as 15m, 0 or off", EnvProfileIdle, raw)
+			}
+
+			cfg.ProfileIdle = d
+		}
+	}
+
+	if raw := strings.TrimSpace(getenv(EnvDuckThreads)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			return fmt.Errorf("config: invalid %s %q: want a positive integer", EnvDuckThreads, raw)
+		}
+
+		cfg.DuckThreads = n
+	}
+
+	return nil
+}
+
 func applyPathDefaults(cfg *Config, home string, getenv func(string) string) {
 	if cfg.DataDir == "" {
 		cfg.DataDir = filepath.Join(first(getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), "agentink")
 	}
 
 	if cfg.ProfilesFile == "" {
-		cfg.ProfilesFile = filepath.Join(cfg.DataDir, "profiles.json")
+		cfg.ProfilesFile = filepath.Join(tenancy.InstanceDir(cfg.DataDir), "profiles.json")
 	}
 
 	if cfg.SkillsFile == "" {
-		cfg.SkillsFile = filepath.Join(cfg.DataDir, "skills.json")
+		cfg.SkillsFile = filepath.Join(tenancy.InstanceDir(cfg.DataDir), "skills.json")
 	}
 
 	if cfg.SocketPath == "" {

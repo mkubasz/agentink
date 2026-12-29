@@ -266,7 +266,7 @@ func assertLegacyImportAndFileMode(t *testing.T, dataDir, webURL string) {
 		t.Fatalf("imported camelCase order mismatch: %+v", got)
 	}
 
-	ordersFile := filepath.Join(dataDir, "orders.json")
+	ordersFile := profilePath(dataDir, "orders.json")
 
 	info, err := os.Stat(ordersFile)
 	if err != nil {
@@ -614,7 +614,7 @@ func assertOrdersAndPlansRestartSurvival(t *testing.T, dataDir, createdHash, dog
 	t.Helper()
 
 	// Delete disposable hub.duckdb so restart rebuilds projections strictly from disk.
-	dbPath := filepath.Join(dataDir, "hub.duckdb")
+	dbPath := profilePath(dataDir, "index.duckdb")
 	_ = os.Remove(dbPath)
 	_ = os.Remove(dbPath + ".wal")
 

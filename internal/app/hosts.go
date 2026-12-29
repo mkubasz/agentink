@@ -31,7 +31,7 @@ func (l hostLink) Commands(req *hostpb.CommandsRequest, out hostpb.HostLink_Comm
 }
 
 func (a *App) wireHosts() error {
-	a.hostsModule.RegisterProjections(a.bus)
+	a.hostsModule.RegisterProjections(a.hostBus)
 
 	if err := a.wireBranches(); err != nil {
 		return err
@@ -43,7 +43,7 @@ func (a *App) wireHosts() error {
 	}
 
 	link, err := hostlink.New(hostlink.Config{
-		Hosts: a.hosts, Dir: filepath.Join(a.cfg.DataDir, "hosts", "links"), Sinks: a.hostSinks(), Settled: a.settleHostCommand, Listed: a.compareHost,
+		Hosts: a.hosts, Dir: filepath.Join(a.instancePaths.Hosts(), "links"), Sinks: a.hostSinks(), Settled: a.settleHostCommand, Listed: a.compareHost,
 		Connected: connected, Logger: a.logger,
 	})
 	if err != nil {
@@ -52,7 +52,7 @@ func (a *App) wireHosts() error {
 
 	a.hostLink = link
 	a.hostsModule.SetLink(link)
-	a.hostsModule.RegisterReactions(a.bus)
+	a.hostsModule.RegisterReactions(a.hostBus)
 
 	return nil
 }

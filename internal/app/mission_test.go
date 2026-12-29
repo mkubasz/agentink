@@ -158,7 +158,7 @@ func assertRestartReconcileAndAllowAnyRefusal(t *testing.T, cfg config.Config, d
 
 	ctx := context.Background()
 
-	_ = os.Remove(filepath.Join(dataDir, "hub.duckdb"))
+	_ = os.Remove(profilePath(dataDir, "index.duckdb"))
 
 	if err := os.WriteFile(filepath.Join(rexState, "block_missing"), []byte("1"), 0o600); err != nil {
 		t.Fatal(err)

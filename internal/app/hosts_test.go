@@ -443,8 +443,8 @@ func TestHosts_RevokeSurvivesACrash(t *testing.T) {
 	h := startHostHub(t)
 	h.join(t, hostName)
 
-	link := filepath.Join(h.dataDir, "hosts", "links", hostName, "link.json")
-	queue := filepath.Join(h.dataDir, "hosts", "links", hostName, "commands")
+	link := instancePath(h.dataDir, "hosts", "links", hostName, "link.json")
+	queue := instancePath(h.dataDir, "hosts", "links", hostName, "commands")
 
 	if _, err := h.app.HostLink().Enqueue(t.Context(), hostName, &hostpb.Command{Body: &hostpb.Command_Stop{Stop: &hostpb.Stop{MissionId: "m1"}}}); err != nil {
 		t.Fatal(err)

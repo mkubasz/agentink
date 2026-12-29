@@ -931,7 +931,7 @@ func qaNoSecrets(t *testing.T) {
 		t.Errorf("the hub's variables are on the machine: %v", found)
 	}
 
-	if found := grep(t, filepath.Join(r.hub.home, "data", "hosts"), macSecret); len(found) != 0 {
+	if found := grep(t, instancePath(filepath.Join(r.hub.home, "data"), "hosts"), macSecret); len(found) != 0 {
 		t.Errorf("the hub's variables are in its queue: %v", found)
 	}
 

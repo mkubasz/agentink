@@ -24,8 +24,11 @@ type Publisher interface {
 
 // Deps is what ink needs from the rest of the hub.
 type Deps struct {
-	Bus    Publisher
-	Logger *slog.Logger
+	Bus Publisher
+	// DeviceBus is the instance's bus that carries the device events (INK-69 H2c); the
+	// devices are shared by every profile. Nil means Bus, as before the split.
+	DeviceBus Publisher
+	Logger    *slog.Logger
 	// Share returns where the readers' tree lives. It is called when the
 	// reactions are registered, because the share is built after the module.
 	Share func() publishpage.Share
@@ -51,8 +54,14 @@ func New(d Deps) *Module {
 	m := &Module{devices: domain.NewDevices(), pages: domain.NewPages(), share: d.Share, bus: d.Bus}
 	m.ingest = ingestink.New(d.Bus, m.pages, d.Logger, nil)
 	m.list = listdevices.New(m.devices)
-	m.add = adddevice.New(d.Bus, m.devices, nil, d.ShareURL)
-	m.revoke = revokedevice.New(d.Bus, m.devices, nil)
+
+	deviceBus := d.DeviceBus
+	if deviceBus == nil {
+		deviceBus = d.Bus
+	}
+
+	m.add = adddevice.New(deviceBus, m.devices, nil, d.ShareURL)
+	m.revoke = revokedevice.New(deviceBus, m.devices, nil)
 
 	return m
 }
@@ -63,9 +72,20 @@ func (m *Module) Devices() *domain.Devices { return m.devices }
 // Ingest is the slice the share's upload hook and the folder watcher call.
 func (m *Module) Ingest() *ingestink.Handler { return m.ingest }
 
-// RegisterProjections subscribes the devices and pages read models.
+// RegisterProjections subscribes the devices and pages read models to one bus.
 func (m *Module) RegisterProjections(b *bus.Bus) {
+	m.RegisterDeviceProjection(b)
+	m.RegisterPageProjection(b)
+}
+
+// RegisterDeviceProjection subscribes the devices read model; the hub gives it the
+// instance's bus (INK-69 H2c).
+func (m *Module) RegisterDeviceProjection(b *bus.Bus) {
 	b.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return m.devices.Apply(e) })
+}
+
+// RegisterPageProjection subscribes the pages read model; the hub gives it the profile's bus.
+func (m *Module) RegisterPageProjection(b *bus.Bus) {
 	b.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return m.pages.Apply(e) })
 }
 

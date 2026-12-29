@@ -117,7 +117,7 @@ func (s *changesStage) finish(sec float64) {
 
 // record is where the hub keeps what a mission changed.
 func (s *changesStage) record(id string) string {
-	return filepath.Join(s.data, "activity", id, "changes.json")
+	return profilePath(s.data, "activity", id, "changes.json")
 }
 
 // looked publishes an event that makes the hub look at the mission's folder, and waits

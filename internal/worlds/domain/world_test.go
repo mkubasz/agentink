@@ -82,3 +82,32 @@ func TestSelection_DefaultsToRomeAndFollowsEvents(t *testing.T) {
 		t.Fatalf("unknown world accepted: err=%v cur=%+v", err, sel.Current())
 	}
 }
+
+func TestSelection_SeedYieldsToEvents(t *testing.T) {
+	t.Parallel()
+
+	s := domain.NewSelection()
+	s.Seed("forest")
+
+	if got := s.Current().World; got != domain.WorldForest {
+		t.Fatalf("seed: %q", got)
+	}
+
+	s.Seed("atlantis") // unknown: ignored
+	s.Seed("")
+
+	if got := s.Current().World; got != domain.WorldForest {
+		t.Fatalf("a bad seed changed the world to %q", got)
+	}
+
+	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if err := s.Apply(t.Context(), eventlog.Envelope{Type: domain.EventWorldSelected, At: at, Data: []byte(`{"world":"edo"}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Seed("rome") // after an event the seed must not win
+
+	if got := s.Current().World; got != domain.WorldEdo {
+		t.Fatalf("the seed overrode a selection: %q", got)
+	}
+}

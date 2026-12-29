@@ -21,6 +21,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/layout"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
 
 // hubDaemon starts agentinkd's app on a Unix socket under a short temp dir.
@@ -177,7 +179,7 @@ func loggedAgents(t *testing.T, dataDir string) []string {
 
 	var agents []string
 
-	_, err := eventlog.Read(filepath.Join(dataDir, "projects", "shop", "events.jsonl"), func(e eventlog.Envelope) error {
+	_, err := eventlog.Read(defaultProfileProject(dataDir, "shop"), func(e eventlog.Envelope) error {
 		if e.Type != "QuestionAsked" {
 			return nil
 		}
@@ -242,7 +244,7 @@ func TestInk_AnswerPendingThenConfirmed(t *testing.T) {
 func confirmInLog(t *testing.T, dataDir, questionID string) string {
 	t.Helper()
 
-	l, err := eventlog.Open(filepath.Join(dataDir, "projects", "shop", "events.jsonl"))
+	l, err := eventlog.Open(defaultProfileProject(dataDir, "shop"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,4 +520,14 @@ func TestInk_WithdrawStaleQuestion(t *testing.T) {
 	if r.code != clikit.ExitError || !strings.Contains(r.stderr, "awaiting an answer") {
 		t.Fatalf("second withdraw: %+v", r)
 	}
+}
+
+// defaultProfileProject is where the hub keeps a project's log in the instance and profile layout.
+func defaultProfileProject(dataDir, project string) string {
+	p, err := layout.NewProfile(dataDir, tenancy.DefaultScope())
+	if err != nil {
+		panic(err) // the default scope is always valid
+	}
+
+	return filepath.Join(p.ProjectsDir(), project, "events.jsonl")
 }

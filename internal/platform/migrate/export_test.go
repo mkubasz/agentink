@@ -11,7 +11,7 @@ func (j *Journal) MarkMoved(name string) { j.markMoved(name) }
 // WithStep sets the crash seam: f is called after each durable action and an error it returns
 // stands for a crash at that point.
 func WithStep(o Options, f func(name string) error) Options {
-	o.step = f
+	o.AfterStep = f
 
 	return o
 }
