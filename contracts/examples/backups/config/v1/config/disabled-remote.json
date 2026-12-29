@@ -1,0 +1,14 @@
+{
+  "targets": {
+    "local": {
+      "enabled": true
+    },
+    "s3": {
+      "enabled": false
+    }
+  },
+  "encryption": {
+    "key": "secret:file:/run/secrets/age",
+    "key_id": "k1"
+  }
+}

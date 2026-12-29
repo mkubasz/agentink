@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "targets": {
+    "local": {
+      "enabled": true,
+      "path": "/data/backups",
+      "retention": {
+        "keep": 7
+      }
+    },
+    "sftp": {
+      "enabled": true,
+      "host": "nas.lan",
+      "port": 22,
+      "user": "backup",
+      "dir": "/volume1/agentink",
+      "auth": {
+        "password": "secret:pm:nas/password"
+      },
+      "host_key": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "retention": {
+        "keep": 14,
+        "days": 90
+      }
+    },
+    "s3": {
+      "enabled": false,
+      "endpoint": "https://s3.cluster.lan",
+      "region": "eu-1",
+      "bucket": "agentink",
+      "prefix": "hub/",
+      "path_style": true,
+      "access_key": "secret:env:BACKUP_S3_KEY",
+      "secret_key": "secret:file:/run/secrets/s3-secret",
+      "retention": {
+        "keep": 30
+      }
+    }
+  },
+  "schedule": {
+    "enabled": true,
+    "at": "03:00"
+  },
+  "encryption": {
+    "key": "secret:pm:agentink-backup/password",
+    "key_id": "main-2026"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/backups/http/v1/run-request.schema.json",
+  "title": "Run a backup",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "local",
+          "sftp",
+          "s3"
+        ]
+      },
+      "description": "Omitted: every enabled target."
+    }
+  }
+}

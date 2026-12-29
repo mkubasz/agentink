@@ -1,0 +1,12 @@
+{
+  "targets": {
+    "s3": {
+      "enabled": true,
+      "endpoint": "http://s3.lan"
+    }
+  },
+  "encryption": {
+    "key": "secret:env:BACKUP_KEY",
+    "key_id": "main"
+  }
+}

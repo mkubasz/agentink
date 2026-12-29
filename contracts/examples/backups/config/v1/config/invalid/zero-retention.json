@@ -1,0 +1,14 @@
+{
+  "targets": {
+    "local": {
+      "enabled": true,
+      "retention": {
+        "keep": 0
+      }
+    }
+  },
+  "encryption": {
+    "key": "secret:env:BACKUP_KEY",
+    "key_id": "main"
+  }
+}

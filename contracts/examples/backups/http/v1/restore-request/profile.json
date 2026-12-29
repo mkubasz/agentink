@@ -1,0 +1,10 @@
+{
+  "set_id": "20261229T101500Z-a1b2c3",
+  "target": "s3",
+  "confirm": "20261229T101500Z-a1b2c3",
+  "scope": {
+    "kind": "profile",
+    "user": "owner",
+    "profile": "default"
+  }
+}
