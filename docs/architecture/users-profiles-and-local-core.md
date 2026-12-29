@@ -135,6 +135,21 @@ Design (2026-12-29, INK-69 H3, before the code):
   and `AGENTINK_DUCKDB_THREADS` (default 2) feed it.
 - **Close order.** Workers and modules stop first (they reach host parts), then the profile (index, then store), then the instance log, which every profile's writers may still use until they stop.
 
+Design (2026-12-29, INK-69 H4, before the code):
+
+- **Every route has a class.** `internal/app/scopegate` holds the table `route -> class` (it lives outside `internal/app` to keep that package under its size ceiling, Q19): `public` (liveness and readiness: no
+  scope, no runtime), `host` (process-level, no profile data: the folder picker, village styles, prompt transform, the DuckPGQ installer), `instance` (the device and machine registries, the credential
+  vaults of Steward and Scout: shared by every profile, no runtime) and `profile` (everything that reads or writes a profile's world, including `/v1/events` and the session channel `GET /v1/session`).
+  `TestRoutesScope_Golden` reads every pattern registered in the hub's source (the same scan as the route golden) and fails for a route with no class and for a class without a route, so a new
+  route cannot ship unclassified; `testdata/routes_scope.golden` lists them.
+- **The gate.** `scopegate.Gate(match, acquire, next)` wraps the four handlers of the hub (socket, loopback web, shell socket, remote). `tenancy.Middleware` puts the `Scope` in the context (a bad
+  `X-AgentInk-Profile` is `400`); the gate asks the mux which pattern the request matches, looks up its class, and for a `profile` route acquires the scope's `ProfileRuntime` from the registry and
+  holds it until the handler returns, so a request, an SSE stream and a channel socket each keep the runtime out of `CloseIdle`. A profile that does not exist is `404` with no directory created
+  (Q9 = A). A request with no header is the default profile, so existing clients are unchanged.
+- **What takes its store from the request's runtime.** The gate puts the runtime in the context (`profileFrom(ctx)`): `GET /v1/events` serves the request's runtime's own `SSEBroker`, and `/v1/status` counts
+  the request's profile. Module routes are still bound at construction to the default profile's module instances, because only that profile is composed; H5 builds the second composition and moves their
+  registration into a mux per runtime, behind the same gate and class table. This is stated, not hidden: until H5 no request can name another profile that exists.
+
 Rules: a profile that does not exist is `404` (only `POST /v1/profiles` creates one); a runtime with an open request, SSE stream, channel socket or running mission is not idle; the header never reaches
 another user; `client` tokens are bound to user and profile in rollout step (d); every route is classified host, profile, instance or public in the `routes_scope` golden.
 The field-by-field table (with the ambiguous ones, such as `inkmodule`, `hostLink`, `share`, `agentRefs`) is in INK-69.
