@@ -212,18 +212,18 @@ public recipient or the passphrase could forge a consistent set.
 ## Plan
 Test first, one slice at a time; every phase ends with `just gate`, and `just e2e` at the end of the last one.
 - [x] **0. Documents.** This spec, ADR 0050 and 0051, `docs/architecture/backup.md`, rows in `docs/adr/README.md`.
-- [ ] **1. Contracts.** `contracts/backups/{http,config,manifest,events}/v1` JSON schemas with valid and
+- [x] **1. Contracts.** `contracts/backups/{http,config,manifest,events}/v1` JSON schemas with valid and
   invalid examples; the YAML shape validated against the config schema (ADR 0008 style).
-- [ ] **2. Domain.** `internal/backups/domain`: pure `Decide*`/`Apply` for run and restore states, retention
+- [x] **2. Domain.** `internal/backups/domain`: pure `Decide*`/`Apply` for run and restore states, retention
   planning, manifest building and verification; the ports `Target`, `SecretResolver`, `Snapshotter`,
   `Clock`; an in-memory `Target` and a fake `Snapshotter`.
-- [ ] **2b. Schema.** In `duckindex`: `SchemaInfo()` (fingerprint, tables, columns, types, row counts) and a check of
+- [x] **2b. Schema.** In `internal/platform/duckindex/indexbackup` (a sub-package: `duckindex` is at its size ceiling): `Info()` (fingerprint, tables, columns, types, row counts) and `Verify()`, a check of
   the live database against `buildSchemaSQL()`; the API types in `internal/platform/api/types.go`. Tests: a clean file
   gets exactly the DDL; a dropped column or table is reported as drift; the fingerprint changes when a `ddl` changes.
-- [ ] **3. Settings and secrets.** The YAML store (atomic, `0600`, validation with loud boot errors), the
+- [x] **3. Settings and secrets.** The YAML store (atomic, `0600`, validation with loud boot errors), the
   database mirror, `env:`, `file:` and `pm:` (Bitwarden CLI `bw`) resolvers behind `internal/platform/secrets`; a test that no resolved secret reaches a log, an event, the
   YAML or the mirror.
-- [ ] **4. Local target and the backup run.** First a spike: does `EXPORT DATABASE` work with the DuckPGQ property
+- [x] **4. Local target and the backup run.** First a spike: does `EXPORT DATABASE` work with the DuckPGQ property
   graph, or is a per-table `COPY ... TO` Parquet needed (preferred); the answer is recorded in ADR 0050. Then the
   snapshotter (`CHECKPOINT` and the export under the
   index mutex, the durable files copied with their checksums), `internal/platform/ageseal` (always-on age encryption),
@@ -286,3 +286,12 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
   and the new Q8 = A (one set per instance, a part per profile, restore of the instance or of one profile). Updated the
   spec, ADR 0050 and 0051 and `backup.md` for the instance and profile layout (ADR 0070, 0072), encryption, `bw` and the
   new dependencies; plan item 0 done. New open questions Q9 (signed manifest) and Q10 (where encryption sits).
+- 2026-12-29 — implemented plan items 1 to 4 on `feat/ink-52-backup`: the contracts under `contracts/backups/`, the pure domain and ports
+  (`internal/backups/domain`, `backuptest` with the shared target conformance suite), the schema fingerprint and drift check, the settings
+  store, the `env:`, `file:` and `pm:` (Bitwarden CLI) resolvers in `internal/platform/secrets`, the always-on age sealing in
+  `internal/platform/ageseal` (a per-set post-quantum hybrid identity wrapped by the passphrase, in the manifest), the local target,
+  the snapshotter and the `runbackup` slice with retention. Spike result (phase 4): `EXPORT DATABASE` works with a DuckPGQ graph but
+  writes DuckPGQ internals and its own table definitions, so the export is a per-table `COPY` of the code's tables (ADR 0050).
+  Found while building: `duckindex` was 160 lines from its package-size ceiling, so the schema code and the mirror tables went to
+  `indexbackup`; the mirror tables are created by the mirror, not by the index DDL, so they are neither exported nor in the fingerprint.
+  Not done yet: restore (5), SFTP and S3 (6), API, CLI, scheduler and events wiring (7), web client (8).

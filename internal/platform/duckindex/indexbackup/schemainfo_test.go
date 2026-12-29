@@ -167,3 +167,57 @@ func TestBackupMirror_ReplaceAndRead(t *testing.T) {
 		t.Fatal("the mirror was not emptied")
 	}
 }
+
+func TestExportParquet_WritesEveryCodeTableAndCountsMatch(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	idx, _ := openClean(t)
+
+	if err := exec(ctx, idx, "INSERT INTO projects VALUES ('p','P','/p','docs/specs','rex','go','[]','2026-12-29')"); err != nil {
+		t.Fatal(err)
+	}
+
+	// a derived mirror table must not be exported: it is not part of the code's DDL
+	if err := indexbackup.ReplaceMirror(ctx, idx, []api.BackupTargetRow{{Kind: "local", SettingsJSON: "{}"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+
+	exp, err := indexbackup.ExportParquet(ctx, idx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, _ := filepath.Glob(filepath.Join(dir, "*.parquet"))
+	if len(files) != len(duckindex.IndexTableNames()) || exp.DuckDBVersion == "" {
+		t.Fatalf("%d files, version %q", len(files), exp.DuckDBVersion)
+	}
+
+	for _, f := range files {
+		if strings.Contains(f, "backup_") {
+			t.Errorf("a mirror table was exported: %s", f)
+		}
+	}
+
+	var projectRows int64
+
+	for _, tb := range exp.Schema.Tables {
+		if tb.Name == "projects" {
+			projectRows = tb.Rows
+		}
+	}
+
+	if projectRows != 1 {
+		t.Fatalf("row count %d", projectRows)
+	}
+
+	// the file is real Parquet DuckDB can read back
+	var n int
+	if err := idx.WithDB(ctx, func(ctx context.Context, db *sql.DB) error {
+		return db.QueryRowContext(ctx, "SELECT count(*) FROM read_parquet('"+filepath.Join(dir, "projects.parquet")+"')").Scan(&n)
+	}); err != nil || n != 1 {
+		t.Fatalf("read back %d %v", n, err)
+	}
+}

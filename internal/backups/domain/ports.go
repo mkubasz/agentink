@@ -42,8 +42,8 @@ type Target interface {
 
 // Sealer encrypts and decrypts the parts of a set (always on, Q3 = C).
 type Sealer interface {
-	// KeyID is the owner's label of the key, recorded in the manifest.
-	KeyID() string
+	// WrappedKey is what the manifest records as cipher.wrapped_key: empty when the key is an age identity.
+	WrappedKey() string
 	// Seal wraps dst: bytes written to the result are stored encrypted in dst after Close.
 	Seal(dst io.Writer) (io.WriteCloser, error)
 	// Open reads plain bytes from an encrypted src.

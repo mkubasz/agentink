@@ -35,9 +35,8 @@ profile)**. Decisions 1, 3, 5 and 6 below are written in their amended form; the
    protected without editing a list) and a **profile part** per profile under `users/<user>/profiles/<profile>/` (the
    profile's files swept the same way, minus `index.duckdb` and its WAL; its `schema.sql`; and a **Parquet export of the
    profile's DuckDB base tables**). A copy of `backup.yaml` (ADR 0051, secret references only) is in the instance part.
-   The export is made with `CHECKPOINT` and a per-table `COPY ... TO` (or
-   `EXPORT DATABASE`, if the phase 4 spike shows it copes with the DuckPGQ property graph) under the index's
-   mutex. The property graph is never exported; the existing open path recreates it (ADR 0019). Parquet keeps a set
+   The export is made with `CHECKPOINT` and a per-table `COPY <table> TO '<file>.parquet' (FORMAT PARQUET)` for the tables of
+   the code's DDL only, under the index's mutex (the phase 4 spike, below, chose this over `EXPORT DATABASE`). The property graph is never exported; the existing open path recreates it (ADR 0019). Parquet keeps a set
    readable across DuckDB versions. A failed export leaves the set without that part (the profile's entry says `index: failed`) and the hub running.
    Every object is **age-encrypted** (decision 5); the manifest stores the sha256 of the stored (encrypted) bytes, so a
    part is verified before it is decrypted, and the sha256 of the plain bytes, so a decryption is verified too. The manifest
@@ -64,8 +63,10 @@ profile)**. Decisions 1, 3, 5 and 6 below are written in their amended form; the
    their live side-effects through `bus.React` on a bounded async worker, default off on a zero-value
    `config.Config{}` (CLAUDE.md).
 5. **Encryption is always on (Q3 = C).** Every object is sealed with `filippo.io/age` before it leaves the machine, for
-   every target including `local`; there is no unencrypted mode. The key is an age passphrase or an age X25519 identity
-   named by a secret reference (ADR 0051), resolved at the moment of use. A missing or unresolvable key is a loud
+   every target including `local`; there is no unencrypted mode. The key is an age passphrase or an age identity (post-quantum hybrid or classic X25519)
+   named by a secret reference (ADR 0051), resolved at the moment of use. With an identity, every object is encrypted to its
+   recipient. With a passphrase, a fresh hybrid (post-quantum) identity is made per set, every object is encrypted to it (one scrypt per set, not
+   one per object), and the identity is wrapped with the passphrase (age scrypt) into `cipher.wrapped_key` of the manifest. A missing or unresolvable key is a loud
    validation and boot error. The manifest records `cipher: age` and the owner-chosen `key_id` (a label, never derived
    from the key). `internal/platform/ageseal` is the only package that touches `age`. Limit: the manifest is plain
    JSON (names, sizes, counts, no content) and a set is authenticated only by the sha256 chain, not signed (Q9).
@@ -88,6 +89,15 @@ profile)**. Decisions 1, 3, 5 and 6 below are written in their amended form; the
    mismatch rebuilds that table. `agentink-cli db schema show|verify` and the panel show the schema and report
    drift against the DDL; `agentink-cli db reset --yes` stages an empty-index start (applied before the index
    opens, as a restore is) and the hub rebuilds from the files. No migrations and no `schema_version` table.
+
+## Spike result (2026-12-29, DuckDB v2.0.1 with DuckPGQ loaded)
+With the DuckPGQ property graph present, `EXPORT DATABASE ... (FORMAT PARQUET)` succeeds, but it also writes
+`__duckpgq_internal.parquet` and a `schema.sql` whose `CREATE PROPERTY GRAPH` only loads where the extension is installed, it
+covers every table in the file (including derived mirrors), and its table definitions come from the export, not from our DDL.
+A per-table `COPY ... TO` Parquet works with the graph present, and `INSERT INTO t (cols) SELECT cols FROM read_parquet(...)` into
+a table created from `buildSchemaSQL()` restores the rows. **Decision: per-table `COPY` of the tables in `IndexTableNames()`;
+never `EXPORT DATABASE`.** (Executing `CREATE PROPERTY GRAPH` as a prepared statement still crashes the driver,
+cwida/duckpgq-extension#390; the existing unprepared path is the only way to create the graph, and the export never needs it.)
 
 ## Alternatives
 - **Copy `hub.duckdb`.** Rejected: it is deleted at the next start, tied to one DuckDB version, and would give

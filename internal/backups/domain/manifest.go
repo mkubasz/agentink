@@ -53,6 +53,8 @@ type Part struct {
 type Cipher struct {
 	Name  string `json:"name"`
 	KeyID string `json:"key_id"`
+	// WrappedKey is the per-set age identity encrypted with the passphrase (age scrypt); empty when the key is itself an age identity.
+	WrappedKey string `json:"wrapped_key,omitempty"`
 }
 
 // IndexStatus says whether a profile's index export is in the set.

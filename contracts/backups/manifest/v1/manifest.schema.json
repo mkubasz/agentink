@@ -48,6 +48,11 @@
         "key_id": {
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "wrapped_key": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "With a passphrase: the per-set age identity, itself encrypted with the passphrase (age scrypt). Not a secret on its own."
         }
       }
     },

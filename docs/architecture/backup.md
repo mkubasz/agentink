@@ -1,6 +1,6 @@
 # Backup and restore of the hub's data
 
-Status: design, being implemented (slices 1 to 5 first; targets SFTP and S3, the API, the CLI and the web client follow). Amended 2026-12-29 for the instance and profile layout, always-on encryption, `bw` and Q6. Spec: [INK-52](../specs/INK-52-duckdb-backup-and-restore.md). Decisions:
+Status: plan items 1 to 4 implemented (contracts, domain, schema, settings and secrets, local target and the backup run); restore, SFTP and S3, the API, the CLI and the web client follow. Amended 2026-12-29 for the instance and profile layout, always-on encryption, `bw` and Q6. Spec: [INK-52](../specs/INK-52-duckdb-backup-and-restore.md). Decisions:
 [ADR 0050](../adr/0050-hub-backup-targets-and-restore.md) (sets, targets, restore) and
 [ADR 0051](../adr/0051-backup-settings-in-yaml-and-secret-references.md) (settings, secret references).
 
@@ -49,9 +49,9 @@ The CLI and the panel call the same API. Only `agentinkd` links DuckDB, so snaps
   instance/...                       swept from <data>/instance (exclusions: locks, journals, partials), each object age-sealed
   instance/backup.yaml               the settings copy, secret references only
   users/<user>/profiles/<profile>/
-    files/...                        the profile's durable files
-    index/<table>.parquet            the profile's index export (tables only)
-    schema.sql                       the DDL snapshot of that profile's index
+    ...                              the profile's durable files, at the same relative paths as on disk
+    .backup/index/<table>.parquet    the profile's index export (code tables only, per-table COPY)
+    .backup/schema.sql               the DDL snapshot of that profile's index
   manifest.json                      written last: the commit marker; cipher, key id, parts with sha256, per-profile fingerprints
 ```
 
@@ -107,7 +107,7 @@ finishes the apply once or leaves the old data untouched.
 ## The schema of a clean database
 
 The schema is code: 16 tables in `internal/platform/duckindex/schema.go`, applied by `buildSchemaSQL()`, with no version
-number. A restore always starts from that DDL, never from a backup's own table definitions.
+number (`indexbackup.SchemaFingerprint()` is the sha256 of that DDL; `indexbackup.Info` and `Verify` describe and check the live index). A restore always starts from that DDL, never from a backup's own table definitions.
 
 ```mermaid
 flowchart TD

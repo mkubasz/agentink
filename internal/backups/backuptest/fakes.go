@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"sync"
@@ -47,7 +48,7 @@ func (s *SeqIDs) RunID(time.Time) string {
 
 	s.n++
 
-	return "01ARZ3NDEKTSV4RRFFQ69G5F" + string(rune('A'+s.n%26)) + "V"
+	return fmt.Sprintf("01ARZ3NDEKTSV4RRFFQ69G5F%02d", s.n%100)
 }
 
 // Suffix implements domain.IDSource.
@@ -93,10 +94,10 @@ func (f *FakeSnapshotter) Snapshot(context.Context, domain.SnapshotRequest) (*do
 
 // XORSealer is a toy domain.Sealer for domain-level tests that need no real cipher. The
 // production sealer is internal/platform/ageseal.
-type XORSealer struct{ ID string }
+type XORSealer struct{}
 
-// KeyID implements domain.Sealer.
-func (s XORSealer) KeyID() string { return s.ID }
+// WrappedKey implements domain.Sealer.
+func (XORSealer) WrappedKey() string { return "" }
 
 type xorWriter struct{ w io.Writer }
 

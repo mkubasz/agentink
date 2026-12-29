@@ -235,3 +235,6 @@ func BackupStageDir(dataDir string) string { return filepath.Join(dataDir, backu
 
 // RestorePendingDir is <data>/restore-pending, where a verified restore waits for the next start.
 func RestorePendingDir(dataDir string) string { return filepath.Join(dataDir, restorePendingName) }
+
+// UsersDir is <data>/users, the parent of every user's profiles.
+func UsersDir(dataDir string) string { return filepath.Join(dataDir, "users") }
