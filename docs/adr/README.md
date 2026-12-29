@@ -103,3 +103,4 @@ is green (see `docs/specs/README.md`).
 | [0070](0070-one-hub-process-with-a-hostruntime-and-per-profile-profileruntimes.md) | One hub process with a HostRuntime and per-profile ProfileRuntimes, and the migration policy | proposed |
 | [0071](0071-clients-are-thin-and-keep-no-duckdb-only-a-minimal-sqlite-store.md) | Clients are thin and keep no DuckDB, only a minimal SQLite store | proposed |
 | [0072](0072-a-profile-is-composed-by-its-own-app-shell-and-served-by-a-mux-per-runtime.md) | A profile is composed by its own App shell and served by a mux per runtime | proposed |
+| [0073](0073-sse-for-one-way-streams-and-websocket-only-for-the-device-command-channel.md) | SSE for one-way streams, WebSocket only for the device command channel | proposed |

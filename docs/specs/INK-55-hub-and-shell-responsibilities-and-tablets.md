@@ -93,7 +93,7 @@ a compromised page cannot leak it. The UI is unchanged, which is the reason INK-
    existing device tokens (24 random bytes, sha256 at rest, revocable by `DeviceRevoked`), with a scope that
    says *client* rather than *reader*. Pairing is `agentink-cli device add --kind client`, shown once.
 2. **TLS** from `tailscale serve` or the ingress (declared with `--remote-tls-proxy`) as the main path; the hub can also terminate TLS itself with `--remote-tls-cert` and `--remote-tls-key` (Round 2 Q8, standard library only).
-3. **SSE resume.** `GET /v1/events` has no `Last-Event-ID` support today. A tablet's app is suspended and its
+3. **SSE resume.** `GET /v1/events` has no `Last-Event-ID` support today. (ADR 0073, 2026-12-29: SSE stays for the browser UI and every one-way stream, and gains this resume; the WebSocket is only the device command channel.) A tablet's app is suspended and its
    connection dropped by the OS; on resume it must receive what it missed. The hub needs event ids on SSE
    frames and a bounded replay window; otherwise the shell refetches projections on resume (works, but
    costs round trips). Decide in the ADR (Q4).

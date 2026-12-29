@@ -5,6 +5,8 @@ date: 2026-12-28
 
 # 0067 — A WebSocket session channel between client and hub, and no Proto.Actor cluster now
 
+> **Scope fixed by [ADR 0073](0073-sse-for-one-way-streams-and-websocket-only-for-the-device-command-channel.md) (2026-12-29):** the WebSocket is used only for the device command channel; every one-way stream (the UI's events, mission activity, the steward chat) stays SSE, with `Last-Event-ID` resume (INK-60).
+
 - **Spec:** [INK-68](../specs/INK-68-client-server-transport-and-virtual-actors-with-proto-actor.md) · **Builds on:** [ADR 0058](0058-hub-stays-the-single-writer-shells-are-clients-local-or-remote.md), [ADR 0061](0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md), [ADR 0062](0062-one-client-core-per-technology-with-thin-platform-layers.md), [ADR 0064](0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md), [ADR 0065](0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md), [ADR 0008](0008-contracts-validated-not-generated.md)
 
 ## Context
