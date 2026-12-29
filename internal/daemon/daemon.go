@@ -79,7 +79,7 @@ type Daemon struct {
 	branches  *branches.Manager
 	// withdrawing keeps two withdrawals of a question from both reaching the spool.
 	withdrawing sync.Mutex
-	lock        *os.File
+	lock        *filelock.Lock
 
 	mu      sync.Mutex
 	id      Identity // a join beside the daemon changes it
@@ -223,7 +223,7 @@ func (d *Daemon) load(launcher missions.Launcher, exec Executor) error {
 }
 
 // lockDir makes sure that one daemon writes the spool and the ledger.
-func lockDir(dataDir string) (*os.File, error) {
+func lockDir(dataDir string) (*filelock.Lock, error) {
 	f, err := filelock.Try(filepath.Join(dataDir, "host", "daemon.lock"))
 	if errors.Is(err, filelock.ErrHeld) {
 		return nil, ErrRunning

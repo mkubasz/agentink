@@ -384,7 +384,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 // lockData makes sure that one hub works on a data directory: two would each start the
 // missions that wait there and write the same log.
-func lockData(dir string) (*os.File, error) {
+func lockData(dir string) (*filelock.Lock, error) {
 	f, err := filelock.Try(filepath.Join(dir, "inkd.lock"))
 	if errors.Is(err, filelock.ErrHeld) {
 		return nil, fmt.Errorf("agentinkd: another agentinkd works on the data in %s, stop it first: %w", dir, err)

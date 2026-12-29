@@ -3,7 +3,6 @@ package migrate
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/mkubasz/agentink/internal/platform/filelock"
@@ -18,7 +17,7 @@ var ErrBusy = errors.New("migrate: another migration is running on this data dir
 
 // Lock takes the exclusive migration lock of dataDir, or gives ErrBusy at once; it never waits
 // (INK-69, section D, point 5). The system lets it go when the process ends, however it ends.
-func Lock(dataDir string) (*os.File, error) {
+func Lock(dataDir string) (*filelock.Lock, error) {
 	path := filepath.Join(tenancy.InstanceDir(dataDir), LockFileName)
 
 	f, err := filelock.Try(path)
