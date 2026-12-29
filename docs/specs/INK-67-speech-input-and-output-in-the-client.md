@@ -51,7 +51,7 @@ Android on-device recognisers and synthesisers) and a seam for an own model late
 - Audio stays on the device by default; a cloud engine is not part of this spec. Anything that sends audio away
   needs its own decision and a visible switch.
 - Microphone use needs the OS permission and, on iOS, usage strings; the app asks at first use, never at start.
-- No subprocess and no hub dependency: STT and TTS work offline in the app (ADR 0065 local core), so they cannot go
+- No subprocess and no hub dependency: STT and TTS work offline on the device through the system engine (a client capability; the thin-client rule of ADR 0071 allows it, because speech holds no profile data), so they cannot go
   through `agentinkd`.
 - The strict CSP stays; no remote scripts for speech.
 - E-ink readers keep their own rules (INK-55 Q5): speech is optional there.

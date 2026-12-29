@@ -1,9 +1,11 @@
 ---
-status: proposed
+status: superseded
 date: 2026-12-28
 ---
 
 # 0065 — The local core runs in the app, and a profile has one home
+
+> **Superseded by [ADR 0071](0071-clients-are-thin-and-keep-no-duckdb-only-a-minimal-sqlite-store.md) (2026-12-29).** The owner made every client a thin client of `agentinkd`: no local core, no DuckDB on a client, no device home or handoff; a client keeps at most a minimal SQLite store. Only the single-writer-per-profile refinement of ADR 0058 below still holds, and ADR 0070 carries it. The text is kept as the record of the experiment.
 
 - **Spec:** [INK-66](../specs/INK-66-users-profiles-and-an-offline-local-core.md) · **Refines:** [ADR 0058](0058-hub-stays-the-single-writer-shells-are-clients-local-or-remote.md) (single writer per profile, not per instance) · **Builds on:** [ADR 0061](0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md), [ADR 0062](0062-one-client-core-per-technology-with-thin-platform-layers.md), [ADR 0064](0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md)
 

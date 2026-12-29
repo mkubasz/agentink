@@ -229,7 +229,7 @@ whole data directory and the free space for the backup (Q7 = B). `migrate.Derive
 - Domain event types beyond `QuestionAsked` and `AnswerConfirmed` (missions, spec flow, knowledge): each needs its own owner decision.
 - A hub cluster, moving a profile between hubs automatically, merge of two writers (ADR 0065, ADR 0067 triggers).
 - Compaction of the channel log (a log older than the replay window answers `refetch`; compaction is a later item).
-- The local core on a device (INK-66 plan steps 7 and 8) and the shell's profile switcher (INK-66 step 6).
+- The shell's profile switcher (INK-66 step 6). The local core on a device (INK-66 plan steps 7 and 8) is dropped (ADR 0071).
 - A user and role model beyond what `internal/accounts` needs to create a profile (INK-66).
 
 ## Clarify

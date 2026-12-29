@@ -1,8 +1,10 @@
-# Users, profiles and the local core
+# Users, profiles and thin clients
 
-The tenancy model (instance, users, profiles with a world) and the offline local core. Decisions:
+> **Amended 2026-12-29 ([ADR 0071](../adr/0071-clients-are-thin-and-keep-no-duckdb-only-a-minimal-sqlite-store.md)).** Clients are thin: no local core, no DuckDB on a client, no device home or handoff. A client keeps at most a minimal SQLite store. The file name is kept so links hold. The diagram `profile-home-hub-or-local-core` still shows the withdrawn local core and awaits regeneration.
+
+The tenancy model (instance, users, profiles with a world) and the thin clients that use it. Decisions:
 [ADR 0064](../adr/0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md),
-[ADR 0065](../adr/0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md); work:
+[ADR 0071](../adr/0071-clients-are-thin-and-keep-no-duckdb-only-a-minimal-sqlite-store.md) (supersedes ADR 0065); work:
 [INK-66](../specs/INK-66-users-profiles-and-an-offline-local-core.md).
 
 ## Levels
@@ -40,36 +42,33 @@ A profile is the tenancy boundary: everything in "business domain" belongs to on
 <data>/
 ├── instance/                     users, tokens, instance settings, events.jsonl (accounts)
 └── users/<user>/profiles/<profile>/
-    ├── profile.json              id (ULID), slug, world, home, schema_version
+    ├── profile.json              id (ULID), slug, world, schema_version
     ├── projects/<project>/events.jsonl      source of truth (ADR 0005)
     ├── markdown, attachments
     └── index.duckdb              disposable, rebuilt at start (ADR 0012)
 ```
 
-## Where a profile lives
+## Where a profile lives and what a client is
 
 ```mermaid
 flowchart LR
-  ui["Shared web UI (desktop/ui)"]
-  proxy["Shell proxy: connection = instance or local core, user, profile"]
+  ui["Client UI: the shared web UI in Wails, or a native Kotlin UI, with the whole web functionality"]
+  proxy["Client proxy and channel: connection = instance, user, profile"]
   hub["Hub instance (desktop private hub or server): full domain, DuckDB, missions"]
-  local["Local core in the app: portable slices, DuckDB built for mobile, no subprocess"]
-  bundle["Profile bundle: export, import, handoff"]
+  store["Client SQLite store (minimum): connections, cursors, preferences"]
   ui --> proxy
-  proxy -->|"credential + X-AgentInk-Profile"| hub
-  proxy -->|"in-process /v1 subset"| local
-  local -. "handoff" .-> bundle
-  bundle -. "handoff" .-> hub
+  proxy -->|"credential + X-AgentInk-Profile, /v1 and the session channel"| hub
+  proxy -.-> store
 ```
 
 ## Rules
 
 | Rule | Why |
 |---|---|
-| A profile has exactly one home; only the home writes | keeps ADR 0058's single writer, per profile |
+| A profile lives on its hub, the only writer | keeps ADR 0058's single writer, per profile; no device home, no handoff |
 | Scope is the directory plus a `Scope` value, never a global path | isolation by construction, tested from slice one |
-| The local core imports no subprocess package; its index is DuckDB built for Android and iOS (experimental; SQLite is the pre-approved fallback) | it must build for Android and iOS and stay disposable (ADR 0012) |
-| `capabilities` in `/v1/status` decide what the UI shows | one UI for hub and device (ADR 0061) |
+| No client imports the DuckDB index or a subprocess package; a client store, if any, is a minimal SQLite file | clients are thin (ADR 0071); DuckDB stays the hub's disposable index (ADR 0012) |
+| `capabilities` in `/v1/status` come from the hub and decide what the UI shows | one UI functionality for every client (ADR 0061, ADR 0071) |
 | No profile header means the user's default profile | old clients keep working |
 | "Workspace" means a project's working files, not a level; the name is reserved for "several workspaces per profile" later | the owner's reservation; `Scope` can grow a field |
 
@@ -220,4 +219,4 @@ How it is wired (H3, built 2026-12-29): `app.New` builds one `layout.Instance` a
 
 ## Open points (from the spec's Clarify)
 
-The owner answered the Clarify questions in chat on 2026-12-28: all as recommended except the device index (DuckDB built for mobile instead of SQLite).
+The owner answered the Clarify questions in chat on 2026-12-28: all as recommended except the device index (DuckDB built for mobile instead of SQLite). **Withdrawn 2026-12-29:** clients are thin and have no DuckDB (ADR 0071).

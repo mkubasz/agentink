@@ -33,4 +33,4 @@ their Polish quality is unmeasured. The client must also work without the hub (A
 ## Alternatives considered
 - **Own model first (sherpa-onnx, whisper.cpp):** full control and offline, but cgo, size, memory and an unmeasured Polish result; deferred, not rejected.
 - **Cloud recognition:** best accuracy, but audio leaves the device and the client would depend on a network; refused here.
-- **Hub-side STT:** breaks the offline local core and adds latency; refused.
+- **Hub-side STT:** breaks on-device, offline recognition and adds latency; refused. (ADR 0071 withdrew the local core; speech stays a client capability on the device.)

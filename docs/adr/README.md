@@ -95,9 +95,10 @@ is green (see `docs/specs/README.md`).
 | [0062](0062-one-client-core-per-technology-with-thin-platform-layers.md) | One client core per technology, thin platform layers, one design source | accepted |
 | [0063](0063-a-three-tier-emulation-ladder-for-the-tablet-apps.md) | A three-tier emulation ladder for the tablet apps | proposed |
 | [0064](0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md) | Users and profiles are the tenancy boundary; a profile owns a world | proposed |
-| [0065](0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md) | The local core runs in the app; a profile has one home | proposed |
+| [0065](0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md) | The local core runs in the app; a profile has one home | superseded by 0071 |
 | [0066](0066-speech-is-a-client-capability-behind-a-port-with-system-engines-first.md) | Speech is a client capability behind a port, with system engines first | proposed |
 | [0067](0067-a-websocket-session-channel-between-client-and-hub-and-no-proto-actor-cluster-now.md) | A WebSocket session channel between client and hub; no Proto.Actor cluster now | proposed |
 | [0068](0068-remote-listener-bearer-client-tokens-and-a-tls-gate.md) | The remote listener: bearer client tokens, a TLS gate and a narrow route set | proposed |
 | [0069](0069-guaranteed-delivery-by-a-durable-consumer-cursor-in-the-profile-activation.md) | Guaranteed delivery by a durable consumer cursor in the profile activation | proposed |
 | [0070](0070-one-hub-process-with-a-hostruntime-and-per-profile-profileruntimes.md) | One hub process with a HostRuntime and per-profile ProfileRuntimes, and the migration policy | proposed |
+| [0071](0071-clients-are-thin-and-keep-no-duckdb-only-a-minimal-sqlite-store.md) | Clients are thin and keep no DuckDB, only a minimal SQLite store | proposed |

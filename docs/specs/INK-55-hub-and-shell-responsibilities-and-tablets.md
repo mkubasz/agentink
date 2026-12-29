@@ -59,7 +59,7 @@ workstation or cluster) with the same UI.
 | Opening a path in an editor, file and folder pickers, deep links | partly UI | **shell** | OS integration; the hub must not call `xdg-open` |
 | Hub credentials (device token) | n/a | **new in shell** | Stored in the OS keychain (Keychain, Keystore, libsecret), never in the WebView or in JS |
 | Connection profiles (local, remote hub URL, token) | profiles are per hub (ADR 0043) | **new in shell** | A shell may know several hubs; the hub knows only itself |
-| Offline queue for answers (tablet) | none | **new in shell, later** | A drafted answer survives a lost connection and is sent with an idempotency key; the hub dedupes (already true for readers: `page_id` + `rev` + sha256) |
+| Offline queue for answers (tablet) | none | **new in shell, later; not part of the thin-client decision (ADR 0071), see INK-63** | A drafted answer survives a lost connection and is sent with an idempotency key; the hub dedupes (already true for readers: `page_id` + `rev` + sha256) |
 | Screen-shaped aggregate endpoints (BFF) | none | **hub, only if measured** | A tablet on a slow link may need fewer round trips; build it only after measurement, as read-only views |
 
 Rejected moves, so they are not proposed again: running projections or the workflow engine in the shell
@@ -173,7 +173,7 @@ One round. The recommended answer is first.
 
 ### Answers (owner, in chat, 2026-12-28)
 
-Q1 **changed**: a tablet is a remote client **or** runs a local core inside the app (INK-66, ADR 0065) for its own offline profile; it never runs a hub daemon. Q2 A (Wails 3 mobile first), Q3 A (device tokens, kind `client`, bearer, TLS), Q4 A (SSE event ids and a replay window), Q5 A (e-ink readers are a separate client class, WebDAV stays).
+Q1 **changed**: a tablet is a remote client **or** runs a local core inside the app (INK-66, ADR 0065) for its own offline profile; it never runs a hub daemon. **Superseded 2026-12-29 (ADR 0071):** a tablet is only a thin remote client of `agentinkd` with the whole web UI functionality (Wails page, or native Kotlin UI); no local core, no DuckDB, at most a minimal SQLite store. Q2 A (Wails 3 mobile first), Q3 A (device tokens, kind `client`, bearer, TLS), Q4 A (SSE event ids and a replay window), Q5 A (e-ink readers are a separate client class, WebDAV stays).
 
 ### Round 2 (implementation of the remote listener, 2026-12-28)
 
