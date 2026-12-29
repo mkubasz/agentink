@@ -135,7 +135,7 @@ Design (2026-12-29, INK-69 H3, before the code):
   and `AGENTINK_DUCKDB_THREADS` (default 2) feed it.
 - **Close order.** Workers and modules stop first (they reach host parts), then the profile (index, then store), then the instance log, which every profile's writers may still use until they stop.
 
-Design (2026-12-29, INK-69 H4, before the code):
+Status (H4 built, 2026-12-29). Design as built:
 
 - **Every route has a class.** `internal/app/scopegate` holds the table `route -> class` (it lives outside `internal/app` to keep that package under its size ceiling, Q19): `public` (liveness and readiness: no
   scope, no runtime), `host` (process-level, no profile data: the folder picker, village styles, prompt transform, the DuckPGQ installer), `instance` (the device and machine registries, the credential
@@ -181,7 +181,7 @@ Detection by `instance/layout.json`. Automatic at hub start by default (`AGENTIN
 | Resume | `Run` | re-plans from the disk under the lock; crash tests stop after every durable step and compare with an uninterrupted run |
 | Rollback | `Rollback`, `--rollback` | verifies the checksum, removes the archive's top-level paths plus `users/` and `instance/`, unpacks; after `done` it needs `--force` (it drops what was written since) |
 | CLI | `agentink-cli instance migrate [--dry-run] [--rollback [--force]] [--backup-dir D]` | offline; `--dry-run` writes nothing; a conflict exits 1 with the reason |
-| Hub hook | `cmd/agentinkd` `migrateLayout` | before `app.New`, under the data lock; `AGENTINK_MIGRATE_ON_START` (**default off until H3 and H4**); `AGENTINK_AUTO_MIGRATE=off` refuses and names the command |
+| Hub hook | `cmd/agentinkd` `migrateLayout` | before `app.New`, under the data lock; `AGENTINK_MIGRATE_ON_START` (**default on since H4**); `AGENTINK_AUTO_MIGRATE=off` refuses and names the command |
 | Readers | `agentink-cli spec sync --preset` | follows `instance/layout.json` to the default profile's `workflows/` until the layout resolver (H1) replaces the seam |
 
 #### Path inventory and the planner (INK-69 slice M1)
