@@ -11,6 +11,17 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/config"
 )
 
+func readLog(t *testing.T, path string) string {
+	t.Helper()
+
+	raw, err := os.ReadFile(path) //nolint:gosec // a temp dir
+	if err != nil {
+		return ""
+	}
+
+	return string(raw)
+}
+
 // The devices of the hub project live in the instance's log, not in a profile's (INK-69 H2c):
 // adding and revoking survive a restart, and the profile log never holds them.
 func TestApp_DevicesLiveInTheInstanceLogAndSurviveRestart(t *testing.T) {
@@ -24,7 +35,7 @@ func TestApp_DevicesLiveInTheInstanceLogAndSurviveRestart(t *testing.T) {
 	}
 
 	for _, name := range []string{"kept", "gone"} {
-		if rec := doAppReq(t, a.Handler(), http.MethodPost, "/v1/devices", []byte(`{"name":"`+name+`","kind":"client"}`)); rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		if rec := doAppReq(t, a.Handler(), http.MethodPost, "/v1/devices", []byte(`{"name":"`+name+`","kind":"client"}`)); rec.Code >= 300 {
 			t.Fatalf("POST /v1/devices %s = %d: %s", name, rec.Code, rec.Body.String())
 		}
 	}
@@ -37,22 +48,12 @@ func TestApp_DevicesLiveInTheInstanceLogAndSurviveRestart(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	instanceLog := filepath.Join(dataDir, "instance", "projects", "hub", "events.jsonl")
-
-	raw, err := os.ReadFile(instanceLog) //nolint:gosec // a temp dir
-	if err != nil {
-		t.Fatalf("the instance log was not written: %v", err)
+	if log := readLog(t, filepath.Join(dataDir, "instance", "projects", "hub", "events.jsonl")); !strings.Contains(log, "kept") {
+		t.Fatalf("instance log lacks the device: %q", log)
 	}
 
-	if !strings.Contains(string(raw), "kept") {
-		t.Fatalf("instance log lacks the device: %s", raw)
-	}
-
-	if _, err := os.Stat(filepath.Join(dataDir, "projects", "hub", "events.jsonl")); err == nil {
-		raw, _ := os.ReadFile(filepath.Join(dataDir, "projects", "hub", "events.jsonl")) //nolint:gosec // a temp dir
-		if strings.Contains(string(raw), "device") {
-			t.Fatalf("device events leaked into the profile log: %s", raw)
-		}
+	if log := readLog(t, filepath.Join(dataDir, "projects", "hub", "events.jsonl")); strings.Contains(log, "device") {
+		t.Fatalf("device events leaked into the profile log: %s", log)
 	}
 
 	b, err := app.New(config.Config{DataDir: dataDir}, "test", nil)
@@ -62,12 +63,8 @@ func TestApp_DevicesLiveInTheInstanceLogAndSurviveRestart(t *testing.T) {
 
 	t.Cleanup(func() { _ = b.Close() })
 
-	rec := doAppReq(t, b.Handler(), http.MethodGet, "/v1/devices", nil)
-	if !strings.Contains(rec.Body.String(), "kept") {
-		t.Fatalf("the added device is gone after restart: %s", rec.Body.String())
-	}
-
-	if strings.Contains(rec.Body.String(), `"gone"`) && !strings.Contains(rec.Body.String(), "revoked") {
-		t.Fatalf("the revoked device is active again after restart: %s", rec.Body.String())
+	body := doAppReq(t, b.Handler(), http.MethodGet, "/v1/devices", nil).Body.String()
+	if !strings.Contains(body, "kept") || !strings.Contains(body, "revoked_at") {
+		t.Fatalf("after a restart the devices must show the added one and the revoked one: %s", body)
 	}
 }

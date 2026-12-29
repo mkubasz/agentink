@@ -86,21 +86,8 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	host := &HostRuntime{
-		cfg: cfg, version: version, logger: logger,
-		workspace: workspace.New(), installer: installer.New(), resume: resume.New(),
-		agentRefs: agentruntime.NewRefs(),
-		mux:       http.NewServeMux(),
-		webMux:    http.NewServeMux(),
-	}
-
-	if err := host.openInstance(); err != nil {
-		return nil, err
-	}
-
-	if err := host.loadCatalogs(cfg); err != nil {
-		_ = host.instance.Close()
-
+	host, err := newHostRuntime(cfg, version, logger)
+	if err != nil {
 		return nil, err
 	}
 
@@ -346,6 +333,30 @@ func (a *App) wireReactors() {
 	// the profile's log; the default profile's stream carries them until profiles have their own.
 	a.hostBus.React("httpapi.sse", publishSSE)
 	a.specflowModule.RegisterReactions(a.bus)
+}
+
+// newHostRuntime builds what every profile shares: the instance's log and bus, the
+// catalogs and the credential vaults.
+func newHostRuntime(cfg config.Config, version string, logger *slog.Logger) (*HostRuntime, error) {
+	host := &HostRuntime{
+		cfg: cfg, version: version, logger: logger,
+		workspace: workspace.New(), installer: installer.New(), resume: resume.New(),
+		agentRefs: agentruntime.NewRefs(),
+		mux:       http.NewServeMux(),
+		webMux:    http.NewServeMux(),
+	}
+
+	if err := host.openInstance(); err != nil {
+		return nil, err
+	}
+
+	if err := host.loadCatalogs(cfg); err != nil {
+		_ = host.instance.Close()
+
+		return nil, err
+	}
+
+	return host, nil
 }
 
 // openInstance opens the instance's event log and its bus (INK-69 H2c). The log
