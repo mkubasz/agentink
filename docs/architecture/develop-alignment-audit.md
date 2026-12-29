@@ -8,7 +8,7 @@ Spec **INK-70** (`feat/ink-70-align-main-to-develop-architecture`) aligns three 
 2. **Unmerged `main` features (`23c365d`):** `INK-2` evidence-backed spec flow (`agentink-cli check`, guarded transitions, review reports, [ADR 0074](../adr/0074-checks-run-in-the-checkout-results-live-in-the-hub.md)) and Orders writer/judge improvement runs ([ADR 0075](../adr/0075-improvement-runs-with-a-writer-and-a-judge.md)), adapted to strict ADR 0053 event versioning (`SpecChanged` v2 + `v1 -> v2` upcaster in `openProfileStores`), per-profile `improve.json` storage (`layout.Profile.Improve()`), and narrowed `RemoteHandler` / Wails supervisor boundaries ([ADR 0076](../adr/0076-align-evidence-and-improvement-to-multi-profile-hub.md)).
 3. **Inbox permission queue & Rex keys (`4a435e6`, archived as `INK-71`):** FIFO `pending_permissions` queue per mission, 5 s `PermissionAnswerCooldown` on tool-backed `SendInput`, safe modified Rex keys (`ctrl+k`, `alt+j`), and UI queued/retry indicators, hardened with `A19` concurrency, key-validation, and external-session UI fixes.
 
-During reconnaissance and implementation, **5 baseline macOS failures (`B1`–`B5`)** and **18 reachable correctness, security, and concurrency bugs (`A2`–`A19`)** were fixed directly with regression tests. One deferred shell issue (`A1`, Rust shells Tauri/GPUI) and one repository documentation discrepancy (`CLAUDE.md:106` remote name) are recorded below alongside Category B architectural improvements for future specs.
+During reconnaissance and implementation, **5 baseline macOS failures (`B1`–`B5`)** and **19 reachable correctness, security, and concurrency bugs (`A2`–`A20`)** were fixed directly with regression tests. One deferred shell issue (`A1`, Rust shells Tauri/GPUI) and one repository documentation discrepancy (`CLAUDE.md:106` remote name) are recorded below alongside Category B architectural improvements for future specs.
 
 ---
 
@@ -24,7 +24,7 @@ During reconnaissance and implementation, **5 baseline macOS failures (`B1`–`B
 
 ---
 
-## 3. Fixed Category A Bugs (`A2`–`A19` and Q6 A)
+## 3. Fixed Category A Bugs (`A2`–`A20` and Q6 A)
 
 | ID | Area | Root Cause | Fix Location | Verification / Regression Test |
 |---|---|---|---|---|
