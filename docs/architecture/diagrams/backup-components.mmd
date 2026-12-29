@@ -12,6 +12,6 @@ flowchart LR
   end
   Port --> Local["local adapter: directory"]
   Port --> Sftp["sftp adapter: NAS or disk array"]
-  Port --> S3["s3 adapter: S3-compatible cluster"]
+  Port --> S3["s3 adapter: S3-compatible cluster, aws-sdk-go-v2"]
   Res --> Env["env: and file:"]
-  Res -.->|reserved| Pm["pm: password manager"]
+  Res --> Pm["pm: Bitwarden CLI bw"]

@@ -11,5 +11,5 @@ sequenceDiagram
   H-->>U: staged, restart to apply
   U->>H: restart
   H->>D: apply staged files, before the index opens
-  H->>D: import Parquet export or rebuild the index
+  H->>D: drop the derived index; the hub rebuilds it from the restored files
   H-->>U: ready

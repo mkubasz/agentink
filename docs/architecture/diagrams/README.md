@@ -16,9 +16,9 @@ open them and move boxes freely.
 |---|---|---|---|
 | **All diagrams in one canvas** (generated; do not edit by hand) | - | [excalidraw](../../summary/Agentink-Diagrams.excalidraw) | - |
 | Schema of a clean database | [mmd](backup-clean-schema.mmd) | [excalidraw](backup-clean-schema.excalidraw) | - |
-| Backup components (INK-52) | [mmd](backup-components.mmd) | [excalidraw](backup-components.excalidraw) | - |
-| A restore (sequence) | [mmd](backup-restore.mmd) | [excalidraw](backup-restore.excalidraw) | - |
-| A backup run (sequence) | [mmd](backup-run.mmd) | [excalidraw](backup-run.excalidraw) | - |
+| Backup components: instance set with a part per profile, age sealing (INK-52) | [mmd](backup-components.mmd) | [excalidraw](backup-components.excalidraw) | - |
+| A restore, staged and applied before the index opens (sequence, INK-52) | [mmd](backup-restore.mmd) | [excalidraw](backup-restore.excalidraw) | - |
+| A backup run, sealed set (sequence, INK-52) | [mmd](backup-run.mmd) | [excalidraw](backup-run.excalidraw) | - |
 | Bounded contexts and the import rule | [mmd](bounded-contexts.mmd) | [excalidraw](bounded-contexts.excalidraw) | - |
 | Personal desktop versus Kubernetes | [mmd](deployment-modes.mmd) | [excalidraw](deployment-modes.excalidraw) | - |
 | Command, decide, append, project | [mmd](event-sourcing.mmd) | [excalidraw](event-sourcing.excalidraw) | - |
@@ -27,12 +27,12 @@ open them and move boxes freely.
 | Tablet shell with a device token (INK-55) | [mmd](tablet-shell-device-token.mmd) | [excalidraw](tablet-shell-device-token.excalidraw) | - |
 | mobile/ module and dependency graph (ADR 0059) | [mmd](mobile-module-graph.mmd) | [excalidraw](mobile-module-graph.excalidraw) | - |
 | Instance, users, profiles and worlds (INK-66) | [mmd](users-profiles-worlds.mmd) | [excalidraw](users-profiles-worlds.excalidraw) | - |
-| Where a profile lives: hub or local core (INK-66) | [mmd](profile-home-hub-or-local-core.mmd) | [excalidraw](profile-home-hub-or-local-core.excalidraw) | - |
+| Thin clients and the hub, no local core (ADR 0071; file name kept, was "hub or local core") | [mmd](profile-home-hub-or-local-core.mmd) | [excalidraw](profile-home-hub-or-local-core.excalidraw) | - |
 | Client-server transport options (INK-68) | [mmd](client-server-transport-options.mmd) | [excalidraw](client-server-transport-options.excalidraw) | - |
 | Virtual actors mapped onto AgentInk (INK-68) | [mmd](virtual-actors-mapped-onto-agentink.mmd) | [excalidraw](virtual-actors-mapped-onto-agentink.excalidraw) | - |
 | One profile on several devices (INK-68) | [mmd](profile-activation-with-several-devices.mmd) | [excalidraw](profile-activation-with-several-devices.excalidraw) | - |
 | Delivery chain of domain events and crash points (INK-69) | [mmd](domain-event-delivery-chain.mmd) | [excalidraw](domain-event-delivery-chain.excalidraw) | - |
-| HostRuntime and per-profile ProfileRuntimes (INK-69) | [mmd](hostruntime-and-profileruntimes.mmd) | [excalidraw](hostruntime-and-profileruntimes.excalidraw) | - |
+| HostRuntime and per-profile ProfileRuntimes, scope classes, session hub and feed (INK-69 H2 to H7) | [mmd](hostruntime-and-profileruntimes.mmd) | [excalidraw](hostruntime-and-profileruntimes.excalidraw) | - |
 | Client code layers (INK-64) | [mmd](client-code-layers.mmd) | [excalidraw](client-code-layers.excalidraw) | - |
 | One hub readiness contract (INK-64) | [mmd](hub-readiness-contract.mmd) | [excalidraw](hub-readiness-contract.excalidraw) | - |
 | Wails platform layers (INK-64) | [mmd](wails-platform-layers.mmd) | [excalidraw](wails-platform-layers.excalidraw) | - |

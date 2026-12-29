@@ -1,6 +1,6 @@
 flowchart LR
   ui["Web UI in the WebView"] -->|"HTTP, SSE via shell"| core["Client core: Go in the Wails shell"]
-  core --> A["E. WebSocket session channel + HTTP REST: token on upgrade, resume cursor (chosen)"]
+  core --> A["E. WebSocket only for the device command channel (/v1/session) + HTTP REST and SSE for the UI, activity and chat: token on upgrade, resume cursor (chosen, ADR 0067 and ADR 0073)"]
   core -.-> B["B. gRPC streams, typed protobuf (not now)"]
   core -.-> C["C. Proto.Actor cluster, virtual actors (not now)"]
   A --> hub["Hub agentinkd: single writer"]

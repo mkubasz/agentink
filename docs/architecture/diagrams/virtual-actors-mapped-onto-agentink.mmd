@@ -4,4 +4,4 @@ flowchart LR
   g3["Identity: client session"] --> act
   act --> pin["Pinned to the machine: events.jsonl, DuckDB, git, rex, claude CLI"]
   act -.-> virt["Virtual cluster: placement transparency, failover"]
-  pin --> home["AgentInk: explicit home and handoff, ADR 0065"]
+  pin --> home["AgentInk: the hub is a profile's only home, no device home or handoff (ADR 0071; ADR 0065 withdrawn)"]
