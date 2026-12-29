@@ -18,8 +18,11 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
+	"github.com/mkubasz/agentink/internal/app/installer"
 	"github.com/mkubasz/agentink/internal/app/knowledgebridge"
+	"github.com/mkubasz/agentink/internal/app/resume"
 	"github.com/mkubasz/agentink/internal/app/runtimenotify"
+	"github.com/mkubasz/agentink/internal/app/workspace"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
@@ -118,6 +121,13 @@ type ProfileRuntime struct {
 	specflowModule *specflowmodule.Module
 	scanner        *syncworkspace.Scanner
 
+	composed // route tables and teardown of a composed (not default) profile, see compose.go
+
+	// Services that attach to this profile's registry, missions and activity (Q25).
+	workspace *workspace.Service
+	installer *installer.Installer
+	resume    *resume.Service
+
 	onClose func(step string) // tests only: records the order Close releases things in
 
 	once sync.Once
@@ -128,14 +138,14 @@ type ProfileRuntime struct {
 // creating a profile (slice H5) makes one; an open never does (Q9 = A).
 var ErrProfileNotFound = layout.ErrProfileNotFound
 
-// errProfileNotComposed is the Opener's answer for a profile that exists on disk but that this
-// build cannot compose yet: wiring a second profile's modules is slice H5.
-var errProfileNotComposed = errors.New("app: only the default profile is composed until slice H5")
+// errProfileNotComposed is the Opener's answer for a profile that exists on disk when it was given
+// no composer (a bare opener in a test): the hub always gives it one.
+var errProfileNotComposed = errors.New("app: profile cannot be composed here")
 
 // profileOpener is the tenancy.Opener of the hub. It resolves the scope's paths with the layout
 // package and opens that profile's stores there. The default profile is created on first use;
 // any other profile must already exist (it has a profile.json) and no open creates a directory.
-func profileOpener(cfg config.Config, logger *slog.Logger) tenancy.Opener[*ProfileRuntime] {
+func profileOpener(cfg config.Config, logger *slog.Logger, compose func(*ProfileRuntime) error) tenancy.Opener[*ProfileRuntime] {
 	return func(_ context.Context, scope tenancy.Scope) (*ProfileRuntime, error) {
 		paths, err := layout.NewProfile(cfg.DataDir, scope)
 		if err != nil {
@@ -147,7 +157,7 @@ func profileOpener(cfg config.Config, logger *slog.Logger) tenancy.Opener[*Profi
 			return nil, err
 		}
 
-		if scope != tenancy.DefaultScope() {
+		if scope != tenancy.DefaultScope() && compose == nil {
 			return nil, fmt.Errorf("%w: %s/%s", errProfileNotComposed, scope.User, scope.Profile)
 		}
 
@@ -162,9 +172,18 @@ func profileOpener(cfg config.Config, logger *slog.Logger) tenancy.Opener[*Profi
 			reviews:   review.NewReviews(),
 			specstore: specdomain.NewStore(),
 			sse:       httpapi.NewSSEBroker(),
+			workspace: workspace.New(), installer: installer.New(), resume: resume.New(),
 		}
 		p.bus = bus.New(events, logger)
 		p.runtimeNotify = runtimenotify.New(p.sse)
+
+		if scope != tenancy.DefaultScope() {
+			if err := compose(p); err != nil {
+				_ = p.Close()
+
+				return nil, composeError(scope, err)
+			}
+		}
 
 		return p, nil
 	}
@@ -174,6 +193,10 @@ func profileOpener(cfg config.Config, logger *slog.Logger) tenancy.Opener[*Profi
 // other profile without one is not found, and nothing is written for it.
 func profileRecord(paths layout.Profile, scope tenancy.Scope) (layout.ProfileRecord, error) {
 	rec, err := paths.ReadRecord()
+	if err == nil && rec.ArchivedAt != "" && scope != tenancy.DefaultScope() {
+		return layout.ProfileRecord{}, fmt.Errorf("%w: %s/%s is archived", ErrProfileNotFound, scope.User, scope.Profile)
+	}
+
 	if err == nil {
 		return rec, nil
 	}
@@ -242,6 +265,10 @@ func (p *ProfileRuntime) quiesce() {
 func (p *ProfileRuntime) Close() error {
 	p.once.Do(func() {
 		var errs []error
+
+		if p.teardown != nil {
+			errs = append(errs, p.teardown())
+		}
 
 		if p.duck != nil {
 			errs = append(errs, p.duck.Close())

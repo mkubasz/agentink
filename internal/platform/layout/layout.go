@@ -114,6 +114,18 @@ func NewProfile(dataDir string, scope tenancy.Scope) (Profile, error) {
 	return Profile{scope: scope, dir: dir}, nil
 }
 
+// UserProfilesDir is <data>/users/<user>/profiles, where one user's profiles live. user must be a slug.
+func UserProfilesDir(dataDir, user string) (string, error) {
+	scope := tenancy.Scope{User: user, Profile: tenancy.DefaultProfile}
+
+	dir, err := scope.Dir(dataDir)
+	if err != nil {
+		return "", fmt.Errorf("layout: %w", err)
+	}
+
+	return filepath.Dir(dir), nil
+}
+
 // Scope is the scope the paths were resolved for.
 func (p Profile) Scope() tenancy.Scope { return p.scope }
 

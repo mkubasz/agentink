@@ -51,3 +51,22 @@ func (a *App) gate(mux *http.ServeMux, next http.Handler) http.Handler {
 
 // serveEvents is GET /v1/events: the panel's stream of the request's profile, from that runtime's own broker.
 func (a *App) serveEvents(w http.ResponseWriter, r *http.Request) { a.profileOf(r).sse.ServeHTTP(w, r) }
+
+// muxOf is the route table that serves r: the runtime's own for a composed profile, else host.
+func (a *App) muxOf(r *http.Request, host *http.ServeMux, web bool) *http.ServeMux {
+	if rt := a.profileOf(r); rt != a.ProfileRuntime && rt.pmux != nil {
+		if web {
+			return rt.pwebMux
+		}
+
+		return rt.pmux
+	}
+
+	return host
+}
+
+// servedBy is the gate's next for the socket handler: a profile route reaches the module instances of
+// the profile the gate opened (ADR 0071), every other route the host's.
+func (a *App) servedBy(host *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.muxOf(r, host, false).ServeHTTP(w, r) })
+}

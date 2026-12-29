@@ -169,6 +169,10 @@ Design (2026-12-29, INK-69 H5, before the code; [ADR 0071](../adr/0071-a-profile
 - **World per profile.** The profile's world is in `profile.json` (set at creation) and seeds the worlds module until the first `WorldSelected` event of that profile (Q24 = A: the event name stays).
 - **Limits, stated.** A composed profile has no machine link (missions on registered machines), no WebDAV share, no sync-folder watcher and no Obsidian backup: those serve the default profile (Q10, `share` row of the INK-69 table).
 
+Status (H5 built, 2026-12-29): as designed above. `internal/accounts` and `GET/POST /v1/profiles` exist; a second profile opens through the registry with its own modules, mux, SSE broker, event store, index and workflow directory;
+the H4 limit is gone. Tests: the isolation suite (`profiles_isolation_test.go`, gate G9) and the composer tests (`compose_test.go`). `internal/app` stays under its ceiling by moving the decision analytics routes (`decisionsapi`), the Orders completer
+(`knowledgebridge`), the spec-flow question adapter (`specbridge`), the hook-file helpers (`hookfiles`) and the layout check (`layout.Ensure`) out.
+
 Rules: a profile that does not exist is `404` (only `POST /v1/profiles` creates one); a runtime with an open request, SSE stream, channel socket or running mission is not idle; the header never reaches
 another user; `client` tokens are bound to user and profile in rollout step (d); every route is classified host, profile, instance or public in the `routes_scope` golden.
 The field-by-field table (with the ambiguous ones, such as `inkmodule`, `hostLink`, `share`, `agentRefs`) is in INK-69.

@@ -5,11 +5,9 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/mkubasz/agentink/internal/accounts"
 	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
 	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
-	"github.com/mkubasz/agentink/internal/app/installer"
-	"github.com/mkubasz/agentink/internal/app/resume"
-	"github.com/mkubasz/agentink/internal/app/workspace"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	hostsmodule "github.com/mkubasz/agentink/internal/hosts/module"
@@ -61,11 +59,10 @@ type HostRuntime struct {
 	sessions   *session.Hub
 	devices    *inkdomain.Devices // projected from the instance's bus
 
+	accounts *accounts.Service // the profiles of the instance (INK-69 H5)
+
 	runtime       agentruntime.Runtime
 	agentRefs     *agentruntime.Refs
-	installer     *installer.Installer
-	workspace     *workspace.Service
-	resume        *resume.Service
 	agentProfiles *agentprofiles.Catalog
 	skills        *agentprofiles.SkillsCatalog
 	scoutVault    *scoutdomain.EquipmentVault

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/accounts"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
@@ -23,13 +24,10 @@ import (
 	agentsmodule "github.com/mkubasz/agentink/internal/agents/module"
 	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
-	"github.com/mkubasz/agentink/internal/app/installer"
-	"github.com/mkubasz/agentink/internal/app/resume"
+	"github.com/mkubasz/agentink/internal/app/decisionsapi"
+	"github.com/mkubasz/agentink/internal/app/profilesapi"
 	"github.com/mkubasz/agentink/internal/app/scoutlauncher"
-	"github.com/mkubasz/agentink/internal/app/workspace"
 	hostsmodule "github.com/mkubasz/agentink/internal/hosts/module"
-	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
-	inboxmodule "github.com/mkubasz/agentink/internal/inbox/module"
 	inkdomain "github.com/mkubasz/agentink/internal/ink/domain"
 	"github.com/mkubasz/agentink/internal/ink/ingestink"
 	inkmodule "github.com/mkubasz/agentink/internal/ink/module"
@@ -47,19 +45,16 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/session"
 	"github.com/mkubasz/agentink/internal/platform/tenancy"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
-	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
-	projectsmodule "github.com/mkubasz/agentink/internal/projects/module"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 	scoutmodule "github.com/mkubasz/agentink/internal/scout/module"
-	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
-	specflowmodule "github.com/mkubasz/agentink/internal/specflow/module"
 	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
 	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
 	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 	stewardmodule "github.com/mkubasz/agentink/internal/steward/module"
+	worlddomain "github.com/mkubasz/agentink/internal/worlds/domain"
 	worldsmodule "github.com/mkubasz/agentink/internal/worlds/module"
 )
 
@@ -86,7 +81,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	if err := ensureLayout(cfg.DataDir); err != nil {
+	if err := layout.Ensure(cfg.DataDir); err != nil {
 		return nil, err
 	}
 
@@ -97,7 +92,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	// The profile is opened through the registry like any other will be (slice H3);
 	// the hub holds its use for its whole life, so it is never closed as idle.
-	runtimes := tenancy.NewRegistry(profileOpener(cfg, logger))
+	runtimes := tenancy.NewRegistry(profileOpener(cfg, logger, host.composeProfile))
 	runtimes.SetBusy((*ProfileRuntime).busy)
 
 	prof, release, err := runtimes.Acquire(context.Background(), tenancy.DefaultScope())
@@ -110,71 +105,8 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	a := &App{HostRuntime: host, ProfileRuntime: prof, runtimes: runtimes, releaseDefault: release}
 
-	a.missions.UseProfiles(a.agentProfiles)
-	a.projectsModule = projectsmodule.New(projectsmodule.Deps{
-		Bus: a.bus,
-		WorkflowLookup: func(slug string) (api.WorkflowDefinition, bool) {
-			pw := a.specstore.Workflow(slug)
-			if len(pw.Definition.Stages) == 0 {
-				return api.WorkflowDefinition{}, false
-			}
-
-			return pw.Definition, true
-		},
-		Shipped: a.workspace.HandleShippedModules,
-	})
-	a.registry, a.modules = a.projectsModule.Registry(), a.projectsModule.Modules()
-	a.inboxModule = inboxmodule.New(inboxmodule.Deps{
-		Bus: a.bus, Projects: a.registry,
-		PlanLookup: a.specstore.PlanIDForSpec,
-		CanRetry:   a.canRetryDelivery,
-		Query: func(ctx context.Context, f inboxdomain.InboxFilter) ([]api.InboxRow, error) {
-			rows, err := a.duck.QueryInbox(ctx, duckindex.InboxQuery{
-				Project: f.Project, Status: f.Status, SpecID: f.SpecID, MissionID: f.MissionID, RoundID: f.RoundID,
-				PlanID: f.PlanID, Area: f.Area, Tag: f.Tag,
-			})
-			if err != nil {
-				a.logger.Warn("duckindex inbox query failed, falling back to memory", "err", err)
-			}
-
-			return rows, err
-		},
-	})
-	a.inbox, a.questions = a.inboxModule.Inbox(), a.inboxModule.Questions()
-	a.agentsModule = agentsmodule.New(agentsmodule.Deps{
-		Guard:         a.launchGuard,
-		LaunchEnabled: a.cfg.EnableAgentLaunch,
-		Refs:          a.agentRefs, Missions: a.missions, Reviews: a.reviews,
-		Bus:            a.bus,
-		LastLook:       a.workspace.LastLookAtChanges,
-		MissionChanges: http.HandlerFunc(a.workspace.HandleMissionChanges),
-		Files: agentsmodule.FileHandlers{
-			Upload:         http.HandlerFunc(a.workspace.HandleUploadAttachment),
-			Attachment:     http.HandlerFunc(a.workspace.HandleGetAttachment),
-			Content:        http.HandlerFunc(a.workspace.HandleGetFileContent),
-			Search:         http.HandlerFunc(a.workspace.HandleSearchFiles),
-			PickFolder:     http.HandlerFunc(a.installer.HandlePickFolder),
-			InstallProject: http.HandlerFunc(a.installer.HandleInstallProject),
-		},
-		Resume: http.HandlerFunc(a.resume.HandleMissionResume),
-	})
+	a.composeModules(cfg, logger)
 	a.health = newHealthHandler(cfg.DataDir, a.duck, logger)
-	a.newScoutWorldsInk(cfg, logger)
-	a.specflowModule = specflowmodule.New(specflowmodule.Deps{
-		Bus: a.bus, Projects: a.registry, Index: a.duck,
-		Questions:         specQuestionsAdapter{qs: a.questions, store: a.specstore},
-		Store:             a.specstore,
-		WorkflowDir:       a.profilePaths.Workflows(),
-		OnChanged:         a.notifySpecsRescanned,
-		SyncSkills:        a.installer.HandleSyncProjectWorkflowSkills,
-		ProjectRegistered: projdomain.EventRegistered,
-		Backup:            a.obsidianBackup(),
-		Logger:            logger,
-	})
-	a.scanner, a.workflowLib = a.specflowModule.Scanner(), a.specflowModule.Library()
-	a.installer.Attach(installer.Deps{
-		Registry: a.registry, Scanner: a.scanner, Library: a.workflowLib, InkBin: a.inkBin, Logger: a.logger,
-	})
 	a.newHostsModule(logger)
 
 	if err := a.wire(); err != nil {
@@ -204,14 +136,18 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 // wire connects projections, live reactors and workers to the bus, then replays
 // the log. Projections subscribe before the replay so that they see all of it.
 func (a *App) wire() error {
-	if err := a.wireShare(); err != nil {
-		return err
+	if a.isDefault() { // the share and the machines belong to the instance, which the default profile serves (ADR 0071)
+		if err := a.wireShare(); err != nil {
+			return err
+		}
 	}
 
 	a.subscribeProjections()
 
-	if err := a.wireHosts(); err != nil {
-		return err
+	if a.isDefault() {
+		if err := a.wireHosts(); err != nil {
+			return err
+		}
 	}
 
 	a.wireRender()
@@ -233,11 +169,14 @@ func (a *App) wire() error {
 		return err
 	}
 
-	if err := a.hostLink.Recover(context.Background()); err != nil {
-		return err
+	if a.isDefault() {
+		if err := a.hostLink.Recover(context.Background()); err != nil {
+			return err
+		}
+
+		a.resendHostAnswers(context.Background())
 	}
 
-	a.resendHostAnswers(context.Background())
 	a.recoverDelivery(context.Background())
 
 	if a.branches != nil {
@@ -291,7 +230,11 @@ func (a *App) subscribeProjections() {
 	a.projectsModule.RegisterProjections(a.bus)
 	a.inboxModule.RegisterProjections(a.bus)
 	a.inkModule.RegisterPageProjection(a.bus)
-	a.inkModule.RegisterDeviceProjection(a.hostBus)
+
+	if a.isDefault() {
+		a.inkModule.RegisterDeviceProjection(a.hostBus)
+	}
+
 	a.agentsModule.RegisterProjections(a.bus)
 	a.scoutModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
@@ -306,7 +249,7 @@ func (a *App) subscribeProjections() {
 func (a *App) wireReactors() {
 	a.inkModule.RegisterReactions(a.bus)
 
-	if a.cfg.SessionBridge == "on" { // off for a zero-value config, so tests never start the feed
+	if a.cfg.SessionBridge == "on" && a.isDefault() { // off for a zero-value config, so tests never start the feed
 		// The bus only rings the doorbell (ADR 0069): the profile's feed reads the project logs
 		// after its durable cursor, so a full queue, a crash or a closed hub loses nothing.
 		hub := a.SessionHub()
@@ -337,7 +280,10 @@ func (a *App) wireReactors() {
 	a.bus.React("httpapi.sse", publishSSE)
 	// The instance's events (devices, machines) reach the panel as they did when they shared
 	// the profile's log; the default profile's stream carries them until profiles have their own.
-	a.hostBus.React("httpapi.sse", publishSSE)
+	if a.isDefault() { // Q26 = A: the instance's events never reach another profile's stream
+		a.hostBus.React("httpapi.sse", publishSSE)
+	}
+
 	a.specflowModule.RegisterReactions(a.bus)
 }
 
@@ -347,45 +293,20 @@ const renderCacheDir = "render"
 
 // ErrOldLayout says the data directory still has the single-profile layout. The hub never reads it:
 // migrating is `agentink-cli instance migrate`, or the hub's own check at start (--migrate-on-start).
-var ErrOldLayout = errors.New("app: the data directory has the old layout (projects/ and no instance/layout.json): run `agentink-cli instance migrate` and start again")
-
-// ensureLayout makes sure dataDir is in the instance and profile layout: it refuses the old layout,
-// a newer one than this binary writes, and marks a directory with no data as layout 2.
-func ensureLayout(dataDir string) error {
-	f, err := layout.ReadFile(dataDir)
-	if err != nil {
-		return fmt.Errorf("app: %w", err)
-	}
-
-	if f.Version >= layout.VersionNew {
-		return nil
-	}
-
-	if _, err := os.Stat(layout.LegacyProjectsDir(dataDir)); err == nil {
-		return fmt.Errorf("%w: %s", ErrOldLayout, dataDir)
-	}
-
-	if err := os.MkdirAll(layout.NewInstance(dataDir).Dir(), 0o700); err != nil {
-		return fmt.Errorf("app: %w", err)
-	}
-
-	if err := layout.WriteFile(dataDir, layout.File{Version: layout.VersionNew}); err != nil {
-		return fmt.Errorf("app: %w", err)
-	}
-
-	return nil
-}
+var ErrOldLayout = layout.ErrOldLayout
 
 // newHostRuntime builds what every profile shares: the instance's log and bus, the
 // catalogs and the credential vaults.
 func newHostRuntime(cfg config.Config, version string, logger *slog.Logger) (*HostRuntime, error) {
 	host := &HostRuntime{
 		cfg: cfg, version: version, logger: logger,
-		workspace: workspace.New(), installer: installer.New(), resume: resume.New(),
 		agentRefs:     agentruntime.NewRefs(),
 		instancePaths: layout.NewInstance(cfg.DataDir),
-		mux:           http.NewServeMux(),
-		webMux:        http.NewServeMux(),
+		accounts: accounts.New(accounts.Options{
+			DataDir: cfg.DataDir, DefaultWorld: worlddomain.DefaultWorld, Worlds: worlddomain.Known(),
+		}),
+		mux:    http.NewServeMux(),
+		webMux: http.NewServeMux(),
 	}
 
 	if err := host.openInstance(); err != nil {
@@ -600,7 +521,7 @@ func (a *App) wireOptionalWorkers() {
 		Bus:    a.bus,
 		Refs:   a.agentRefs,
 		RexBin: a.cfg.RexBin,
-		Hosts:  hostAnswers{a},
+		Hosts:  a.answerHosts(),
 		Outbox: a.deliverOutbox,
 		Logger: a.logger,
 	})
@@ -614,20 +535,21 @@ func (a *App) wireOptionalWorkers() {
 		return a.deliver.Apply(e)
 	}, outbox.EventIntent, agentruntime.EventConfirmed, mission.EventBatchConfirmed, agentruntime.EventDelivered, agentruntime.EventDeliveryFailed)
 
-	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
-		if a.cfg.EnableAgentLaunch {
-			a.runtime = a.observe(rex.NewRexRuntime(rex.RuntimeOptions{
-				RexBin:    a.cfg.RexBin,
-				RexServer: a.cfg.RexServer,
-			}))
-			a.watchMissions = watchmissions.New(watchmissions.Options{
-				Bus:                a.bus,
-				Missions:           a.missions,
-				Runtime:            a.runtime,
-				Logger:             a.logger,
-				OnTelemetryChanged: a.runtimeNotify.Notify,
-			})
-		}
+	if a.isDefault() && a.cfg.RexBin != "" && a.cfg.RexBin != "off" && a.cfg.EnableAgentLaunch {
+		a.runtime = a.observe(rex.NewRexRuntime(rex.RuntimeOptions{ // one runner for the whole hub (Q10)
+			RexBin:    a.cfg.RexBin,
+			RexServer: a.cfg.RexServer,
+		}))
+	}
+
+	if a.runtime != nil && a.cfg.EnableAgentLaunch {
+		a.watchMissions = watchmissions.New(watchmissions.Options{
+			Bus:                a.bus,
+			Missions:           a.missions,
+			Runtime:            a.runtime,
+			Logger:             a.logger,
+			OnTelemetryChanged: a.runtimeNotify.Notify,
+		})
 	}
 
 	a.dispatch = dispatchmission.New(dispatchmission.Options{
@@ -644,12 +566,7 @@ func (a *App) wireOptionalWorkers() {
 		DataDir:      a.cfg.DataDir,
 		MissionsDir:  a.profilePaths.Missions(),
 		Modules:      a.workspace.ModuleContext,
-		Hosts: &dispatchmission.Hosts{
-			Commander:  hostCommander{hosts: a.hosts, link: a.hostLink, missions: a.missions},
-			Grant:      a.enroll.Allow,
-			Branch:     a.branchHolder(),
-			BranchView: a.branchView(),
-		},
+		Hosts:        a.dispatchHosts(),
 	})
 
 	a.reviewChanges = reviewchanges.New(reviewchanges.Options{
@@ -698,6 +615,16 @@ func (a *App) maxActiveMissions() int {
 // wireRender subscribes the renderer when typst and the device profile are
 // available; otherwise the daemon runs with rendering off and says so.
 func (a *App) wireRender() {
+	if !a.isDefault() { // the host's verdict was reached when the default profile wired: only follow it
+		if a.render == "on" {
+			if err := a.reactRender(); err != nil {
+				a.logger.Warn("rendering off for this profile", "profile", a.scope.Profile, "err", err)
+			}
+		}
+
+		return
+	}
+
 	if a.cfg.RenderOff {
 		a.render = config.RenderOff
 		a.logger.Info("rendering off")
@@ -705,36 +632,52 @@ func (a *App) wireRender() {
 		return
 	}
 
-	device, err := pagesdomain.Lookup(a.cfg.Device)
-	if err != nil {
+	if _, err := pagesdomain.Lookup(a.cfg.Device); err != nil {
 		a.render = err.Error()
 		a.logger.Warn("rendering off", "reason", a.render)
 
 		return
+	}
+
+	if err := a.reactRender(); err != nil {
+		a.render = err.Error()
+		a.logger.Warn("rendering off", "reason", a.render)
+
+		return
+	}
+
+	a.render = "on"
+}
+
+// reactRender subscribes this profile's renderer.
+func (a *App) reactRender() error {
+	device, err := pagesdomain.Lookup(a.cfg.Device)
+	if err != nil {
+		return err
 	}
 
 	typst, err := renderpage.NewTypst(context.Background(), a.cfg.TypstBin, filepath.Join(a.cfg.DataDir, renderCacheDir))
 	if err != nil {
-		a.render = err.Error()
-		a.logger.Warn("rendering off", "reason", a.render)
-
-		return
+		return err
 	}
 
 	h := renderpage.New(a.bus, typst, a.profilePaths.Dir(), device, nil)
 	a.bus.React("pages.renderpage", h.Handle, renderpage.EventAsked)
-	a.render = "on"
+
+	return nil
 }
 
 func (a *App) replay() error {
 	ctx := context.Background()
 
-	if err := a.instance.ReplayAll(func(e eventlog.Envelope) error {
-		a.hostBus.Replay(ctx, e)
+	if a.isDefault() {
+		if err := a.instance.ReplayAll(func(e eventlog.Envelope) error {
+			a.hostBus.Replay(ctx, e)
 
-		return nil
-	}); err != nil {
-		return fmt.Errorf("app: replay instance: %w", err)
+			return nil
+		}); err != nil {
+			return fmt.Errorf("app: replay instance: %w", err)
+		}
 	}
 
 	if err := a.store.ReplayAll(func(e eventlog.Envelope) error {
@@ -749,42 +692,53 @@ func (a *App) replay() error {
 }
 
 func (a *App) routes() {
-	a.registerSharedRoutes(a.mux)
-	a.inkModule.RegisterSocketRoutes(a.mux)
-	a.agentsModule.RegisterSocketRoutes(a.mux)
-	a.worldsModule.RegisterRoutes(a.mux)
-	a.projectsModule.RegisterSocketRoutes(a.mux)
-	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
-	a.specflowModule.RegisterSocketRoutes(a.mux)
-	a.scoutModule.RegisterRoutes(a.mux)
-	a.stewardModule.RegisterRoutes(a.mux)
-	a.registerDecisionAnalyticsRoutes(a.mux, false)
-	a.knowledgeModule.RegisterRoutes(a.mux)
-	a.ordersModule.RegisterRoutes(a.mux)
-
-	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
-	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
-	a.registerSharedRoutes(a.webMux)
-	a.agentsModule.RegisterWebRoutes(a.webMux)
-	a.worldsModule.RegisterWebRoutes(a.webMux)
-	a.inkModule.RegisterRoutes(a.webMux)
-	a.projectsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
-	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
-	a.specflowModule.RegisterWebRoutes(a.webMux, a.launchGuard)
-	a.scoutModule.RegisterWebRoutes(a.webMux)
-	a.stewardModule.RegisterGuardedRoutes(a.webMux)
-	a.registerDecisionAnalyticsRoutes(a.webMux, true)
-	a.knowledgeModule.RegisterGuardedRoutes(a.webMux)
-	a.ordersModule.RegisterGuardedRoutes(a.webMux)
+	a.registerProfileRoutes(a.mux, a.webMux)
+	a.registerAccountRoutes(a.mux)
+	a.registerAccountRoutes(a.webMux)
 	a.hostsModule.RegisterSocketRoutes(a.mux)
 	a.hostsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 
 	// No "/" handler: the hub serves the API only. The UI belongs to the desktop shell (INK-54, ADR 0057).
 }
 
+// registerProfileRoutes mounts the module routes of this shell's profile: on the hub's own muxes for
+// the default profile, on the runtime's muxes for a composed one (ADR 0071).
+func (a *App) registerProfileRoutes(mux, webMux *http.ServeMux) {
+	a.registerSharedRoutes(mux)
+	a.inkModule.RegisterSocketRoutes(mux)
+	a.agentsModule.RegisterSocketRoutes(mux)
+	a.worldsModule.RegisterRoutes(mux)
+	a.projectsModule.RegisterSocketRoutes(mux)
+	mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
+	a.specflowModule.RegisterSocketRoutes(mux)
+	a.scoutModule.RegisterRoutes(mux)
+	a.stewardModule.RegisterRoutes(mux)
+	decisionsapi.Handler{Duck: a.duck}.Register(mux, nil)
+	a.knowledgeModule.RegisterRoutes(mux)
+	a.ordersModule.RegisterRoutes(mux)
+
+	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
+	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
+	a.registerSharedRoutes(webMux)
+	a.agentsModule.RegisterWebRoutes(webMux)
+	a.worldsModule.RegisterWebRoutes(webMux)
+	a.inkModule.RegisterRoutes(webMux)
+	a.projectsModule.RegisterWebRoutes(webMux, a.launchGuard)
+	webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
+	a.specflowModule.RegisterWebRoutes(webMux, a.launchGuard)
+	a.scoutModule.RegisterWebRoutes(webMux)
+	a.stewardModule.RegisterGuardedRoutes(webMux)
+	decisionsapi.Handler{Duck: a.duck}.Register(webMux, a.launchGuard)
+	a.knowledgeModule.RegisterGuardedRoutes(webMux)
+	a.ordersModule.RegisterGuardedRoutes(webMux)
+}
+
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /healthz/live", http.HandlerFunc(a.health.HandleLive))
-	mux.Handle("GET /healthz/ready", http.HandlerFunc(a.health.HandleReady))
+	if a.health != nil { // liveness belongs to the hub; a composed profile has none
+		mux.Handle("GET /healthz/live", http.HandlerFunc(a.health.HandleLive))
+		mux.Handle("GET /healthz/ready", http.HandlerFunc(a.health.HandleReady))
+	}
+
 	mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
 	a.projectsModule.RegisterRoutes(mux)
 	a.inboxModule.RegisterRoutes(mux)
@@ -818,7 +772,7 @@ func (a *App) status(w http.ResponseWriter, r *http.Request) {
 
 // Handler is the daemon's Unix-socket HTTP API (includes /v1/devices*).
 func (a *App) Handler() http.Handler {
-	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.gate(a.mux, a.mux)))
+	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.gate(a.mux, a.servedBy(a.mux))))
 }
 
 // WebHandler is the hardened loopback TCP handler (the shared API, excluding
@@ -865,7 +819,7 @@ func (a *App) SessionHub() *session.Hub {
 			Answerer: channelAnswerer{confirm: a.inboxModule.Confirm()},
 		}
 
-		if a.cfg.SessionBridge == "on" { // off for a zero-value config: no feed goroutine, no cursor file
+		if a.cfg.SessionBridge == "on" && a.isDefault() { // off for a zero-value config: no feed goroutine, no cursor file
 			cfg.Feed = a.sessionFeed
 		}
 
@@ -998,8 +952,13 @@ func (a *App) closeModules() []error {
 
 	closers := []interface{ Close() error }{
 		a.inboxModule, a.scoutModule, a.worldsModule, a.inkModule,
-		a.hostsModule, a.specflowModule, a.projectsModule,
+		a.specflowModule, a.projectsModule,
 	}
+
+	if a.hostsModule != nil { // a composed profile has no machines
+		closers = append(closers, a.hostsModule)
+	}
+
 	if a.knowledgeModule != nil {
 		closers = append(closers, a.knowledgeModule)
 	}
@@ -1040,37 +999,7 @@ func (a *App) closeWorkers() error {
 	return agentsErr
 }
 
-type specQuestionsAdapter struct {
-	qs    *inboxdomain.Questions
-	store *specdomain.Store
-}
-
-func (a specQuestionsAdapter) RowsBySpec(project, specID string) []api.InboxRow {
-	return a.qs.Rows(inboxdomain.InboxFilter{Project: project, Status: "all", SpecID: specID}, a.store.PlanIDForSpec)
-}
-
-func (a specQuestionsAdapter) OpenCountsBySpec() map[string]int {
-	rows := a.qs.Rows(inboxdomain.InboxFilter{Status: "pending"}, a.store.PlanIDForSpec)
-	counts := make(map[string]int, len(rows))
-
-	for _, r := range rows {
-		if r.SpecID != "" {
-			counts[r.Project+"/"+r.SpecID]++
-		}
-	}
-
-	return counts
-}
-
-func (a specQuestionsAdapter) OpenCriticalCountsBySpec() map[string]int {
-	rows := a.qs.Rows(inboxdomain.InboxFilter{Status: "pending"}, a.store.PlanIDForSpec)
-	counts := make(map[string]int, len(rows))
-
-	for _, r := range rows {
-		if r.Critical && r.SpecID != "" {
-			counts[r.Project+"/"+r.SpecID]++
-		}
-	}
-
-	return counts
+// registerAccountRoutes mounts GET and POST /v1/profiles.
+func (a *App) registerAccountRoutes(mux *http.ServeMux) {
+	profilesapi.Handler{Accounts: a.accounts}.Register(mux)
 }

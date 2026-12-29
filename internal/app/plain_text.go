@@ -30,15 +30,15 @@ var agentTextRoutes = map[string]bool{
 // webRoutes is the panel's side of the API. The Unix socket has the same routes
 // with every byte: `ink` cleans what it prints, and its --json is raw.
 func (a *App) webRoutes() http.Handler {
-	shown := httpapi.PlainText(a.webMux)
-
 	return a.gate(a.webMux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pattern := a.webMux.Handler(r); agentTextRoutes[pattern] {
-			shown.ServeHTTP(w, r)
+		m := a.muxOf(r, a.webMux, true)
+
+		if _, pattern := m.Handler(r); agentTextRoutes[pattern] {
+			httpapi.PlainText(m).ServeHTTP(w, r)
 
 			return
 		}
 
-		a.webMux.ServeHTTP(w, r)
+		m.ServeHTTP(w, r)
 	}))
 }

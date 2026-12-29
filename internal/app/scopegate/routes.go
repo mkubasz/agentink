@@ -22,6 +22,8 @@ var routes = map[string]Class{
 	"DELETE /v1/steward/providers/{id}":      Instance,
 	"GET /v1/devices":                        Instance,
 	"GET /v1/hosts":                          Instance,
+	"GET /v1/profiles":                       Instance,
+	"POST /v1/profiles":                      Instance,
 	"GET /v1/scout/equipment":                Instance,
 	"GET /v1/steward/config":                 Instance,
 	"POST /v1/devices":                       Instance,

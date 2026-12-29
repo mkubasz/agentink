@@ -29,6 +29,7 @@ type ProfileRecord struct {
 	Home          string `json:"home"`
 	SchemaVersion int    `json:"schema_version"`
 	CreatedAt     string `json:"created_at"`
+	ArchivedAt    string `json:"archived_at,omitempty"` // set by internal/accounts: an archived profile opens as not found
 }
 
 // ReadRecord reads profile.json, or ErrProfileNotFound when the profile has none. It never

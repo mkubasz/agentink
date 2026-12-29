@@ -4,6 +4,8 @@ import (
 	"context"
 	"path/filepath"
 
+	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
+	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
@@ -65,3 +67,26 @@ func (a *App) HostServer() *grpcapi.Server {
 
 // SetHostAddr records the machines' port once it is bound.
 func (a *App) SetHostAddr(addr string) { a.hostAddr = addr }
+
+// answerHosts is the machine link of the answer courier: the default profile's; a composed profile has none.
+func (a *App) answerHosts() deliveranswer.Hosts {
+	if !a.isDefault() {
+		return nil
+	}
+
+	return hostAnswers{a}
+}
+
+// dispatchHosts is what missions need to launch on registered machines: the default profile's, else nil (refused).
+func (a *App) dispatchHosts() *dispatchmission.Hosts {
+	if !a.isDefault() {
+		return nil
+	}
+
+	return &dispatchmission.Hosts{
+		Commander:  hostCommander{hosts: a.hosts, link: a.hostLink, missions: a.missions},
+		Grant:      a.enroll.Allow,
+		Branch:     a.branchHolder(),
+		BranchView: a.branchView(),
+	}
+}
