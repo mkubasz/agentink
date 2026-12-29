@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,12 +23,19 @@ func runRemote(t *testing.T, extra ...string) (code int, stderr string) {
 
 	tmp := t.TempDir()
 
+	sockDir, err := os.MkdirTemp("", "rem") //nolint:usetesting // t.TempDir carries the test name, which can exceed macOS's 104-byte Unix socket limit
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	var out, errOut bytes.Buffer
 
-	args := append([]string{"--data=" + tmp, "--socket=" + filepath.Join(tmp, "agentinkd.sock")},
+	args := append([]string{"--data=" + tmp, "--socket=" + filepath.Join(sockDir, "s")},
 		strings.Fields("--http-listen=off --webdav-listen=off --render=off --obsidian-backup=off --rex-bin=off")...)
 	args = append(args, extra...)
 

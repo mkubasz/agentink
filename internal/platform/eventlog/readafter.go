@@ -81,7 +81,7 @@ func (s *Store) ReadAfter(project, anchorID string, hint int64, fn func(e Envelo
 	}
 
 	found, err = scanAfter(bufio.NewReaderSize(f, 64<<10), scan{
-		path: path, anchorID: anchorID, found: found, offset: start, upcasters: &s.upcasters, fn: fn,
+		path: path, anchorID: anchorID, found: found, hinted: res.HintUsed, offset: start, upcasters: &s.upcasters, fn: fn,
 	}, &res)
 	if err != nil {
 		return res, err
@@ -99,15 +99,46 @@ type scan struct {
 	path      string
 	anchorID  string
 	found     bool
+	hinted    bool
 	offset    int64
 	upcasters *Upcasters
 	fn        func(e Envelope, end int64) error
 }
 
+// readBoundedLine reads one newline-terminated (or EOF-terminated) line up to
+// maxLine+1 bytes so a corrupt file lacking newlines cannot cause unbounded allocation.
+func readBoundedLine(r *bufio.Reader) (raw []byte, tooLong bool, err error) {
+	for {
+		frag, ferr := r.ReadSlice('\n')
+		if len(raw)+len(frag) > maxLine+1 {
+			return nil, true, nil
+		}
+
+		raw = append(raw, frag...)
+
+		switch {
+		case ferr == nil:
+			return raw, false, nil
+		case errors.Is(ferr, bufio.ErrBufferFull):
+			continue
+		case errors.Is(ferr, io.EOF):
+			return raw, false, io.EOF
+		default:
+			return nil, false, ferr
+		}
+	}
+}
+
 // scanAfter reads lines from r: it skips up to the anchor, then hands every complete line to fn.
 func scanAfter(r *bufio.Reader, st scan, res *ReadAfterResult) (bool, error) {
 	for lineNo := 1; ; lineNo++ {
-		raw, rerr := r.ReadBytes('\n')
+		lineOffset := st.offset
+
+		raw, tooLong, rerr := readBoundedLine(r)
+		if tooLong {
+			return st.found, corruptLocation(st, lineNo, lineOffset, fmt.Errorf("line exceeds %d bytes", maxLine))
+		}
+
 		if rerr != nil && !errors.Is(rerr, io.EOF) {
 			return st.found, fmt.Errorf("eventlog: read after %s: %w", st.path, rerr)
 		}
@@ -124,38 +155,51 @@ func scanAfter(r *bufio.Reader, st scan, res *ReadAfterResult) (bool, error) {
 
 		st.offset += int64(len(raw))
 
-		if len(bytes.TrimSpace(raw)) == 0 {
-			continue
-		}
-
-		if !st.found { // before the anchor only the id matters: skip the full parse when the id leads the line
-			if id, ok := leadingID(raw); ok {
-				st.found = id == st.anchorID
-
-				continue
-			}
-		}
-
-		e, perr := parseLine(raw)
-		if perr != nil {
-			return st.found, fmt.Errorf("%w: %s:%d: %w", ErrCorrupt, st.path, lineNo, perr)
-		}
-
-		if !st.found {
-			st.found = e.ID == st.anchorID
-
-			continue
-		}
-
-		up, uerr := st.upcasters.Upcast(e)
-		if uerr != nil {
-			return st.found, uerr
-		}
-
-		if err := st.fn(up, st.offset); err != nil {
+		done, err := processScannedLine(&st, raw[:len(raw)-1], lineNo, lineOffset)
+		if err != nil || done {
 			return st.found, err
 		}
 	}
+}
+
+func processScannedLine(st *scan, line []byte, lineNo int, lineOffset int64) (bool, error) {
+	if len(bytes.TrimSpace(line)) == 0 {
+		return false, nil
+	}
+
+	if !st.found { // before the anchor only the id matters: skip the full parse when the id leads the line
+		if id, ok := leadingID(line); ok {
+			st.found = id == st.anchorID
+
+			return false, nil
+		}
+	}
+
+	e, perr := parseLine(line)
+	if perr != nil {
+		return false, corruptLocation(*st, lineNo, lineOffset, perr)
+	}
+
+	if !st.found {
+		st.found = e.ID == st.anchorID
+
+		return false, nil
+	}
+
+	up, uerr := st.upcasters.Upcast(e)
+	if uerr != nil {
+		return false, uerr
+	}
+
+	return false, st.fn(up, st.offset)
+}
+
+func corruptLocation(st scan, lineNo int, offset int64, perr error) error {
+	if st.hinted {
+		return fmt.Errorf("%w: %s offset %d: %w", ErrCorrupt, st.path, offset, perr)
+	}
+
+	return fmt.Errorf("%w: %s:%d: %w", ErrCorrupt, st.path, lineNo, perr)
 }
 
 // hintHoldsAnchor reports whether the line that ends at offset hint is the event anchorID.

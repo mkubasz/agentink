@@ -162,6 +162,9 @@ func (p Profile) BusinessReports() string { return filepath.Join(p.dir, "busines
 // Orders is orders.json.
 func (p Profile) Orders() string { return filepath.Join(p.dir, "orders.json") }
 
+// Improve is improve.json, the profile's improvement runs and strategy store (INK-2, ADR 0075).
+func (p Profile) Improve() string { return filepath.Join(p.dir, "improve.json") }
+
 // Scouts holds scout reports and sandbox labs.
 func (p Profile) Scouts() string { return filepath.Join(p.dir, "scouts") }
 
@@ -194,6 +197,7 @@ func (p Profile) Entries() map[string]string {
 		"decision-graph.jsonl":   p.DecisionGraph(),
 		"business-reports.jsonl": p.BusinessReports(),
 		"orders.json":            p.Orders(),
+		"improve.json":           p.Improve(),
 		"scouts":                 p.Scouts(),
 		"missions":               p.Missions(),
 		"attachments":            p.Attachments(),

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/specflow/v1/review-round-recorded.schema.json",
+  "title": "ReviewRoundRecorded data",
+  "description": "One code-review round handed over for a spec (ADR 0074, ADR 0076). Frozen at v1 (ADR 0053).",
+  "type": "object",
+  "required": ["spec_id", "round", "scope", "model", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "spec_id": { "type": "string", "minLength": 1 },
+    "round": { "type": "integer", "minimum": 1 },
+    "scope": { "enum": ["full", "delta"] },
+    "model": { "type": "string" },
+    "findings": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["id", "severity", "title", "outcome"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "severity": { "enum": ["blocks", "should", "note"] },
+          "title": { "type": "string" },
+          "where": { "type": "string" },
+          "outcome": {
+            "enum": [
+              "fixed",
+              "accepted_risk",
+              "follow_up",
+              "not_real",
+              "spec_conflict",
+              "open"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "x-event-type": "ReviewRoundRecorded"
+}

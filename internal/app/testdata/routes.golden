@@ -113,7 +113,7 @@ POST /v1/scout/expeditions/{id}/waypoints/{wpId}	400	415
 POST /v1/steward/chat	400	415
 POST /v1/steward/sessions/{id}/close	400	415
 POST /v1/steward/test	400	415
-POST /v1/system/pick-folder	500	415
+POST /v1/system/pick-folder	stream	stream
 POST /v1/workflows/transform-prompt	400	415
 POST /v1/workspace/refresh	200	415
 PUT /v1/missions/{id}/review/comments/{cid}	404	415

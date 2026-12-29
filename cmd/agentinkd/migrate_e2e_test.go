@@ -293,8 +293,12 @@ func startHub(t *testing.T, dir string, extra ...string) (get func(path string) 
 		default:
 		}
 
-		if _, err := os.Stat(sock); err == nil {
-			return get, stop, stderr
+		if resp, err := client.Get("http://hub/healthz/live"); err == nil { //nolint:noctx // readiness probe against local unix socket
+			_ = resp.Body.Close()
+
+			if resp.StatusCode == http.StatusOK {
+				return get, stop, stderr
+			}
 		}
 
 		time.Sleep(50 * time.Millisecond)

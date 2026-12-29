@@ -296,16 +296,29 @@ func TestSession_OversizeFrameIsClosedWithTooLarge(t *testing.T) {
 func TestSession_SlowDeviceGetsByeSlowConsumer(t *testing.T) {
 	t.Parallel()
 
-	r := newRig(t, func(c *sessionConfig) { c.SubscriberBuffer = 2; c.WriteTimeout = time.Minute }, tinyBuffers)
+	stall := newWriteStaller()
+	t.Cleanup(stall.unlock)
 
-	slow, _ := r.openWith(dialOpts{token: tokIpad, client: tinyClient()}, "ipad", "")
+	r := newRig(t, func(c *sessionConfig) { c.SubscriberBuffer = 2; c.WriteTimeout = time.Minute }, stall.wrap)
+
+	slow, _ := r.open(tokIpad, "ipad", "")
 	fast, _ := r.open(tokPC, "pc", "")
 
-	for i := range 600 {
+	// Pause writes to slow's socket so its writer blocks on the first event,
+	// letting subsequent events overflow SubscriberBuffer=2 deterministically.
+	stall.arm()
+
+	for i := range 10 {
 		fast.send(answer("f"+itoa(i), "f"+itoa(i), nil))
 		_ = fast.next("ack")
 		_ = fast.next("event") // keep up, so only the slow device falls behind
+
+		if i == 0 {
+			<-stall.blocked
+		}
 	}
+
+	stall.unlock()
 
 	// The slow device now reads what is buffered, and ends with the bye.
 	for {

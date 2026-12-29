@@ -71,19 +71,40 @@ func repairTail(path string) (int64, error) {
 		return 0, nil
 	}
 
-	// Read the tail in one chunk; a torn line is never longer than maxLine.
-	from := max(size-maxLine, 0)
-	tail := make([]byte, size-from)
-
-	if _, err := f.ReadAt(tail, from); err != nil && !errors.Is(err, io.EOF) {
+	// Check the last byte first; a clean log ends with a newline.
+	var lastByte [1]byte
+	if _, err := f.ReadAt(lastByte[:], size-1); err != nil {
 		return 0, fmt.Errorf("eventlog: repair %s: %w", path, err)
 	}
 
-	if tail[len(tail)-1] == '\n' {
+	if lastByte[0] == '\n' {
 		return 0, nil
 	}
 
-	keep := from + int64(bytes.LastIndexByte(tail, '\n')) + 1
+	// Scan backwards in chunks so even an oversized (> maxLine) torn tail is
+	// truncated cleanly back to the preceding newline (or byte 0).
+	const chunk = 64 << 10
+
+	keep := int64(0)
+	buf := make([]byte, chunk)
+
+	for end := size; end > 0; {
+		from := max(end-chunk, 0)
+		n := int(end - from)
+
+		if _, err := f.ReadAt(buf[:n], from); err != nil && !errors.Is(err, io.EOF) {
+			return 0, fmt.Errorf("eventlog: repair %s: %w", path, err)
+		}
+
+		if i := bytes.LastIndexByte(buf[:n], '\n'); i >= 0 {
+			keep = from + int64(i) + 1
+
+			break
+		}
+
+		end = from
+	}
+
 	if err := f.Truncate(keep); err != nil {
 		return 0, fmt.Errorf("eventlog: repair %s: %w", path, err)
 	}

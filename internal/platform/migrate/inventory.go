@@ -52,6 +52,7 @@ var inventory = []Entry{
 	{Name: "decision-graph.jsonl", Kind: KindProfile, Writer: "app/knowledge.go (knowledge store)"},
 	{Name: "business-reports.jsonl", Kind: KindProfile, Writer: "app/knowledge.go (report store)"},
 	{Name: "orders.json", Kind: KindProfile, Writer: "app/orders.go (orders store)"},
+	{Name: "improve.json", Kind: KindProfile, Writer: "app/orders.go (orders improve store)"},
 	{Name: "scouts", Kind: KindProfile, Writer: "scout/domain report store, scout/manage (reports, sandbox labs)"},
 	{Name: "missions", Kind: KindProfile, Writer: "agents/dispatchmission (default mission workspaces)"},
 	{Name: "attachments", Kind: KindProfile, Writer: "app/workspace (uploaded attachments)"},

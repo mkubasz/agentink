@@ -17,6 +17,18 @@ type KeyAction struct {
 	Answers bool `json:"answers,omitempty"`
 }
 
+// PendingPermission is one open tool call or permission prompt waiting on the
+// owner, ordered FIFO by arrival.
+type PendingPermission struct {
+	Tool          string     `json:"tool,omitempty"`
+	Detail        string     `json:"detail,omitempty"`
+	SubagentID    string     `json:"subagent_id,omitempty"`
+	ToolCallID    string     `json:"tool_call_id,omitempty"`
+	Since         time.Time  `json:"since"`
+	LastKeySent   string     `json:"last_key_sent,omitempty"`
+	LastKeySentAt *time.Time `json:"last_key_sent_at,omitempty"`
+}
+
 // ProfileSummary describes one operator-allowlisted agent CLI profile exposed to UI/CLI.
 type ProfileSummary struct {
 	ID              string   `json:"id"`
@@ -215,6 +227,9 @@ type MissionView struct {
 	ActivitySubagentID string     `json:"activity_subagent_id,omitempty"`
 	ActivityToolCallID string     `json:"activity_tool_call_id,omitempty"`
 	ActivitySince      *time.Time `json:"activity_since,omitempty"`
+	// PendingPermissions lists all open permission waits in FIFO order; index 0
+	// matches ActivityTool/ActivityDetail/ActivitySubagentID/ActivityToolCallID.
+	PendingPermissions []PendingPermission `json:"pending_permissions,omitempty"`
 	// WaitKeys are the keys the mission's profile offers for what it waits
 	// on now; empty when it waits for nothing or the profile names none.
 	WaitKeys []KeyAction `json:"wait_keys,omitempty"`

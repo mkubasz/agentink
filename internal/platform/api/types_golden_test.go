@@ -85,6 +85,7 @@ func goldenTypes() []struct {
 		{"ProjectVillage", ProjectVillage{}},
 		{"VillagesResponse", VillagesResponse{}},
 		{"KeyAction", KeyAction{}},
+		{"PendingPermission", PendingPermission{}},
 		{"ProfileSummary", ProfileSummary{}},
 		{"SkillPreviewItem", SkillPreviewItem{}},
 		{"MissionPreviewRequest", MissionPreviewRequest{}},

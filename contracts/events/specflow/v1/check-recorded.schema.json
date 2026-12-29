@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/specflow/v1/check-recorded.schema.json",
+  "title": "CheckRecorded data",
+  "description": "One recorded result for a spec gate row (ADR 0074, ADR 0076). Frozen at v1 (ADR 0053).",
+  "type": "object",
+  "required": [
+    "spec_id",
+    "row",
+    "identity",
+    "command",
+    "result_id",
+    "basis",
+    "outcome",
+    "exit_code",
+    "folder",
+    "fingerprint"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "spec_id": { "type": "string", "minLength": 1 },
+    "row": { "type": "string", "minLength": 1 },
+    "identity": { "type": "string", "minLength": 1 },
+    "command": { "type": "string" },
+    "result_id": { "type": "string", "minLength": 1 },
+    "basis": { "enum": ["ran", "seen", "owner"] },
+    "outcome": { "enum": ["confirmed", "failed"] },
+    "exit_code": { "type": "integer" },
+    "folder": { "type": "string" },
+    "fingerprint": { "type": "string" },
+    "tail": { "type": "string" },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "size", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "size": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "x-event-type": "CheckRecorded"
+}

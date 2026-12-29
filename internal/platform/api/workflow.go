@@ -45,6 +45,20 @@ type WorkflowDefinition struct {
 	Levels       map[string]WorkflowLevelRule `json:"levels,omitempty"`
 	Stages       []StageDefinition            `json:"stages"`
 	Transitions  []TransitionRule             `json:"transitions,omitempty"`
+	Checks       *WorkflowChecks              `json:"checks,omitempty"`
+}
+
+// WorkflowChecks is what the guards about plans and gate rows know of a project.
+type WorkflowChecks struct {
+	// GateCommand is the project's own verification, the row gate of every spec.
+	GateCommand string `json:"gate_command,omitempty"`
+	// Ignore are repository paths whose edits leave results current, a folder
+	// with a / at its end; the specs folder when there is none.
+	Ignore []string `json:"ignore,omitempty"`
+	// OwnerPlaces are the places of rows that only the owner starts.
+	OwnerPlaces []string `json:"owner_places,omitempty"`
+	// Exempt are specs that move freely until their next accepted plan.
+	Exempt []string `json:"exempt,omitempty"`
 }
 
 // WorkflowStageContent holds rich human/agent text for one workflow stage in spec-flow.yaml.

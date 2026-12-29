@@ -14,14 +14,18 @@ import (
 // directory name.
 var ErrBadProject = errors.New("eventlog: bad project slug")
 
+// ErrClosed is returned when Append is called after Close.
+var ErrClosed = errors.New("eventlog: store is closed")
+
 var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // Store holds one Log per project under <dir>/projects/<slug>/events.jsonl
 // and routes every envelope to its project's log (ADR 0005).
 type Store struct {
-	dir  string
-	mu   sync.Mutex
-	logs map[string]*Log
+	dir    string
+	mu     sync.Mutex
+	closed bool
+	logs   map[string]*Log
 
 	upcasters Upcasters
 }
@@ -101,6 +105,10 @@ func (s *Store) log(project string) (*Log, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.closed {
+		return nil, ErrClosed
+	}
+
 	if l, ok := s.logs[project]; ok {
 		return l, nil
 	}
@@ -139,6 +147,25 @@ func (s *Store) Projects() ([]string, error) {
 	return out, nil
 }
 
+// ReplayProject reads one project's log and hands each upcasted envelope to fn.
+// A missing log is a no-op.
+func (s *Store) ReplayProject(project string, fn func(Envelope) error) error {
+	if !slugRe.MatchString(project) {
+		return fmt.Errorf("%w: %q", ErrBadProject, project)
+	}
+
+	_, err := Read(s.LogPath(project), func(e Envelope) error {
+		up, uerr := s.upcasters.Upcast(e)
+		if uerr != nil {
+			return uerr
+		}
+
+		return fn(up)
+	})
+
+	return err
+}
+
 // ReplayAll reads every project's log, project by project in slug order,
 // and hands each envelope to fn. It is how projections are rebuilt at start.
 func (s *Store) ReplayAll(fn func(Envelope) error) error {
@@ -148,14 +175,7 @@ func (s *Store) ReplayAll(fn func(Envelope) error) error {
 	}
 
 	for _, p := range projects {
-		if _, err := Read(s.LogPath(p), func(e Envelope) error {
-			up, err := s.upcasters.Upcast(e)
-			if err != nil {
-				return err
-			}
-
-			return fn(up)
-		}); err != nil {
+		if err := s.ReplayProject(p, fn); err != nil {
 			return err
 		}
 	}
@@ -163,10 +183,12 @@ func (s *Store) ReplayAll(fn func(Envelope) error) error {
 	return nil
 }
 
-// Close closes every open log.
+// Close closes every open log and refuses further appends.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.closed = true
 
 	var errs []error
 

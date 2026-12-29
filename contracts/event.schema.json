@@ -25,6 +25,8 @@
         "ReviewCommentPut", "ReviewCommentRemoved", "ReviewFinished",
         "ReviewDelivered", "ReviewDeliveryFailed",
         "WorldSelected",
+        "CheckRecorded", "CheckWaiverAsked", "SpecPlanAccepted", "SpecDoneAccepted", "ReviewRoundRecorded",
+        "ProposalDecided",
         "OutboxIntentRecorded", "OutboxAttempted", "OutboxCompleted"
       ]
     },

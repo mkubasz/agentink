@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/specflow/v1/spec-plan-accepted.schema.json",
+  "title": "SpecPlanAccepted data",
+  "description": "Snapshot of a spec plan's tasks and gate rows accepted before Developer (ADR 0074, ADR 0076). Frozen at v1 (ADR 0053).",
+  "type": "object",
+  "required": ["spec_id", "rows", "tasks", "folder", "fingerprint"],
+  "additionalProperties": false,
+  "properties": {
+    "spec_id": { "type": "string", "minLength": 1 },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "behaviour", "where", "command"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "behaviour": { "type": "string" },
+          "where": { "type": "string" },
+          "command": { "type": "string" }
+        }
+      }
+    },
+    "tasks": {
+      "type": ["array", "null"],
+      "items": { "type": "string" }
+    },
+    "gate_command": { "type": "string" },
+    "folder": { "type": "string" },
+    "fingerprint": { "type": "string" },
+    "dropped": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "x-event-type": "SpecPlanAccepted"
+}

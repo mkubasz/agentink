@@ -44,6 +44,8 @@ type APIError struct {
 	Status       int
 	Msg          string
 	UnknownRoute bool
+	// Refusal is what a guarded move or a plan lacks; nil for every other answer.
+	Refusal *api.CheckRefusal
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("agentinkd: %d: %s", e.Status, e.Msg) }
@@ -379,6 +381,61 @@ func (c *Client) SetSpecLevel(ctx context.Context, project, id string, req api.S
 	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/specs/"+url.PathEscape(id)+"/level", req, &out)
 }
 
+// SpecChecks reads a spec's gate rows and their states for the checkout in folder.
+func (c *Client) SpecChecks(ctx context.Context, project, id, folder string) (api.SpecChecks, error) {
+	var out api.SpecChecks
+
+	return out, c.call(ctx, http.MethodGet, checksPath(project, id)+"?"+url.Values{"folder": {folder}}.Encode(), nil, &out)
+}
+
+// RecordCheck stores what a row's check showed and returns the row as it stands now.
+func (c *Client) RecordCheck(ctx context.Context, project, id, row string, req api.RecordCheckRequest) (api.CheckRow, error) {
+	var out api.CheckRow
+
+	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/"+url.PathEscape(row)+"/results", req, &out)
+}
+
+// WaiveCheck asks the owner to let a row go without a result, or says where that question stands.
+func (c *Client) WaiveCheck(ctx context.Context, project, id, row string, req api.WaiveCheckRequest) (api.CheckWaiver, error) {
+	var out api.CheckWaiver
+
+	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/"+url.PathEscape(row)+"/waiver", req, &out)
+}
+
+// ReviewRound hands over one review round and returns what the rounds so far were worth.
+func (c *Client) ReviewRound(ctx context.Context, project, id string, req api.ReviewRoundRequest) (api.ReviewReport, error) {
+	var out api.ReviewReport
+
+	return out, c.call(ctx, http.MethodPost, specPath(project, id)+"/review-rounds", req, &out)
+}
+
+// ReviewReport is what the reviews of a spec's code found and missed.
+func (c *Client) ReviewReport(ctx context.Context, project, id string) (api.ReviewReport, error) {
+	var out api.ReviewReport
+
+	return out, c.call(ctx, http.MethodGet, specPath(project, id)+"/review-report", nil, &out)
+}
+
+// AcceptPlan stores the spec's plan in the checkout in folder as accepted.
+func (c *Client) AcceptPlan(ctx context.Context, project, id, folder string) (api.ReadyResponse, error) {
+	var out api.ReadyResponse
+
+	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/plan", api.AcceptPlanRequest{Folder: folder}, &out)
+}
+
+// Ready asks whether the spec may move.
+func (c *Client) Ready(ctx context.Context, project, id string, req api.ReadyRequest) (api.ReadyResponse, error) {
+	var out api.ReadyResponse
+
+	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/ready", req, &out)
+}
+
+func checksPath(project, id string) string { return specPath(project, id) + "/checks" }
+
+func specPath(project, id string) string {
+	return "/v1/projects/" + url.PathEscape(project) + "/specs/" + url.PathEscape(id)
+}
+
 // RegisterSpec makes the hub read a spec file written in the project.
 func (c *Client) RegisterSpec(ctx context.Context, project string, req api.RegisterSpecRequest) (api.SpecDetail, error) {
 	var out api.SpecDetail
@@ -617,7 +674,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 
 		unknown := decodeErr != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed)
 
-		return &APIError{Status: resp.StatusCode, Msg: apiErr.Error, UnknownRoute: unknown}
+		return &APIError{Status: resp.StatusCode, Msg: apiErr.Error, UnknownRoute: unknown, Refusal: refusalIn(raw)}
 	}
 
 	if len(bytes.TrimSpace(raw)) == 0 {
@@ -629,6 +686,15 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	}
 
 	return nil
+}
+
+func refusalIn(body []byte) *api.CheckRefusal {
+	var r api.CheckRefusal
+	if err := json.Unmarshal(body, &r); err != nil || len(r.Missing) == 0 {
+		return nil
+	}
+
+	return &r
 }
 
 // checkSegments refuses a path with an empty, "." or ".." segment: an id

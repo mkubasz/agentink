@@ -147,7 +147,11 @@ func freeBytes(dataDir string) int64 {
 		return -1
 	}
 
-	return int64(st.Bavail) * int64(st.Bsize) //nolint:gosec,unconvert // a free-space count fits int64; Bsize is uint32 on darwin
+	return statToInt64(st.Bavail) * statToInt64(st.Bsize)
+}
+
+func statToInt64[T ~int32 | ~int64 | ~uint32 | ~uint64](v T) int64 {
+	return int64(v)
 }
 
 // nearest is path, or its closest existing ancestor.

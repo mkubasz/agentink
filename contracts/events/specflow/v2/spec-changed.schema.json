@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/specflow/v2/spec-changed.schema.json",
+  "title": "SpecChanged data (v2)",
+  "description": "A spec card moved, got a log line, was created, changed level, or was edited by an accepted improvement proposal (ADR 0053, ADR 0074, ADR 0076).",
+  "type": "object",
+  "required": [
+    "spec_id",
+    "title",
+    "path",
+    "step",
+    "status",
+    "column",
+    "updated",
+    "spec_hash",
+    "action"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "spec_id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "path": { "type": "string" },
+    "vault": { "type": "string" },
+    "step": { "type": "string" },
+    "status": { "type": "string" },
+    "column": { "type": "string" },
+    "workflow_id": { "type": "string" },
+    "terminal": { "type": "boolean" },
+    "was_done": { "type": "boolean" },
+    "checked": { "type": "boolean" },
+    "branch": { "type": "string" },
+    "updated": { "type": "string" },
+    "spec_hash": { "type": "string" },
+    "note": { "type": "string" },
+    "action": {
+      "enum": ["move", "log", "created", "level", "edit"]
+    },
+    "origin": { "const": "flow" }
+  },
+  "x-event-type": "SpecChanged"
+}

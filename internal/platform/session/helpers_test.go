@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -448,45 +448,59 @@ func (f *fakeAnswerer) callCount() int {
 
 func ver(n uint64) *uint64 { return &n }
 
-// tinyBuffers makes sockets hold almost nothing, so a client that does not read blocks the writer.
-func tinyBuffers(ln net.Listener) net.Listener { return tinyListener{ln} }
+// writeStaller wraps the first accepted connection so a test can pause its
+// server-side writes deterministically without depending on OS TCP buffer sizes.
+type writeStaller struct {
+	armed   atomic.Bool
+	first   atomic.Bool
+	blocked chan struct{}
+	onceBlk sync.Once
+	release chan struct{}
+	onceRel sync.Once
+}
 
-type tinyListener struct{ net.Listener }
+func newWriteStaller() *writeStaller {
+	return &writeStaller{blocked: make(chan struct{}), release: make(chan struct{})}
+}
 
-func (l tinyListener) Accept() (net.Conn, error) {
+func (w *writeStaller) arm() { w.armed.Store(true) }
+
+func (w *writeStaller) unlock() { w.onceRel.Do(func() { close(w.release) }) }
+
+func (w *writeStaller) wrap(ln net.Listener) net.Listener {
+	return &stallingListener{Listener: ln, stall: w}
+}
+
+type stallingListener struct {
+	net.Listener
+	stall *writeStaller
+}
+
+func (l *stallingListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
-	if err == nil {
-		shrink(c)
-	}
-
-	return c, err
-}
-
-// tinyClient is an HTTP client whose sockets hold almost nothing, set before the connect.
-func tinyClient() *http.Client {
-	d := &net.Dialer{Control: func(_, _ string, rc syscall.RawConn) error {
-		return rc.Control(func(fd uintptr) {
-			_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, 2048)
-		})
-	}}
-
-	return &http.Client{Transport: &http.Transport{DialContext: d.DialContext}}
-}
-
-func shrink(c net.Conn) {
-	tc, ok := c.(*net.TCPConn)
-	if !ok {
-		return
-	}
-
-	raw, err := tc.SyscallConn()
 	if err != nil {
-		return
+		return nil, err
 	}
 
-	_ = raw.Control(func(fd uintptr) {
-		_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF, 2048)
-	})
+	if l.stall.first.CompareAndSwap(false, true) {
+		return &stallingConn{Conn: c, stall: l.stall}, nil
+	}
+
+	return c, nil
+}
+
+type stallingConn struct {
+	net.Conn
+	stall *writeStaller
+}
+
+func (c *stallingConn) Write(p []byte) (int, error) {
+	if c.stall.armed.Load() {
+		c.stall.onceBlk.Do(func() { close(c.stall.blocked) })
+		<-c.stall.release
+	}
+
+	return c.Conn.Write(p)
 }
 
 type sessionConfig = session.Config

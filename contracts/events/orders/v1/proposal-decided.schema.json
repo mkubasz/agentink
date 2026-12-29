@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/orders/v1/proposal-decided.schema.json",
+  "title": "ProposalDecided data",
+  "description": "The owner accepted or rejected one proposed improvement change (ADR 0075, ADR 0076). Frozen at v1 (ADR 0053).",
+  "type": "object",
+  "required": ["run_id", "proposal", "decision", "old_text", "new_text", "why"],
+  "additionalProperties": false,
+  "properties": {
+    "run_id": { "type": "string", "minLength": 1 },
+    "proposal": { "type": "integer", "minimum": 1 },
+    "decision": { "enum": ["accepted", "rejected"] },
+    "reason": { "type": "string" },
+    "spec_id": { "type": "string" },
+    "order_id": { "type": "string" },
+    "old_text": { "type": "string" },
+    "new_text": { "type": "string" },
+    "why": { "type": "string" }
+  },
+  "x-event-type": "ProposalDecided"
+}

@@ -61,6 +61,8 @@ type MoveSpecRequest struct {
 	Note     string `json:"note,omitempty"`
 	// Origin is "flow" when flow.sh moves the spec through agentink-cli (INK-8).
 	Origin string `json:"origin,omitempty"`
+	// Folder is the checkout whose code and plan a guarded move is judged by.
+	Folder string `json:"folder,omitempty"`
 }
 
 // SetSpecLevelRequest is POST /v1/projects/{slug}/specs/{id}/level (INK-8):

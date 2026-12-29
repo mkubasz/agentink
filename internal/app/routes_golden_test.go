@@ -31,9 +31,10 @@ var (
 	wildcard     = regexp.MustCompile(`\{[^}]*\}`)
 )
 
-// streams never end on their own, so a probe would wait for ever.
+// streams never end on their own, so a probe would wait for ever; pick-folder
+// launches a platform-dependent native GUI dialog (osascript/zenity).
 func isStream(pattern string) bool {
-	return strings.Contains(pattern, "/events") || strings.Contains(pattern, "/stream")
+	return strings.Contains(pattern, "/events") || strings.Contains(pattern, "/stream") || pattern == "POST /v1/system/pick-folder"
 }
 
 // registeredPattern returns the literal route pattern of a Handle or

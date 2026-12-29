@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/specflow/v1/spec-done-accepted.schema.json",
+  "title": "SpecDoneAccepted data",
+  "description": "Snapshot of gate row states when a spec entered its final stage or closed (ADR 0074, ADR 0076). Frozen at v1 (ADR 0053).",
+  "type": "object",
+  "required": ["spec_id", "folder", "fingerprint", "rows"],
+  "additionalProperties": false,
+  "properties": {
+    "spec_id": { "type": "string", "minLength": 1 },
+    "folder": { "type": "string" },
+    "fingerprint": { "type": "string" },
+    "commit": { "type": "string" },
+    "rows": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["id", "behaviour", "where", "command", "state"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "behaviour": { "type": "string" },
+          "where": { "type": "string" },
+          "command": { "type": "string" },
+          "state": { "type": "string" },
+          "basis": { "type": "string" },
+          "result_id": { "type": "string" },
+          "question_id": { "type": "string" },
+          "at": { "type": "string" }
+        }
+      }
+    },
+    "closed": { "type": "boolean" },
+    "in_done": { "type": "boolean" },
+    "let_through": { "type": "boolean" }
+  },
+  "x-event-type": "SpecDoneAccepted"
+}
