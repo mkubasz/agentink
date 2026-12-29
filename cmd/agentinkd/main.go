@@ -347,6 +347,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	logger := config.NewLogger(stderr, cfg.LogLevel, cfg.LogFormat)
 
+	if err := applyStagedRestore(cfg, logger); err != nil {
+		fmt.Fprintln(stderr, err)
+
+		return 1
+	}
+
 	if err := migrateLayout(ctx, cfg, logger); err != nil {
 		fmt.Fprintln(stderr, err)
 

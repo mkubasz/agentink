@@ -22,9 +22,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
 
-// Reserved is the directory name, inside a profile's part of a set, that holds generated parts
-// (the index export and the schema snapshot). A real file of that name is never swept.
-const Reserved = ".backup"
+// Reserved is the directory name of the generated parts of a profile (see domain.ReservedDir).
+const Reserved = domain.ReservedDir
 
 // IndexExporter exports one profile's open index. It is nil for a profile whose index is not open:
 // the index is derived (ADR 0012), so its absence costs a rebuild, not data.
@@ -49,23 +48,6 @@ type Snapshotter struct {
 // ErrNoDataDir says the snapshotter was built without a data directory.
 var ErrNoDataDir = errors.New("snapshot: no data directory")
 
-// instanceSkip are the names under instance/ that are not data: locks, the migration journal, the
-// history of this machine's runs, and temporary files.
-var instanceSkip = map[string]bool{
-	"migrate.lock": true, "migration.json": true, "migration.json.partial": true, "backup-history.jsonl": true,
-}
-
-// profileSkip are the names under a profile that are derived: the index and its files.
-var profileSkip = map[string]bool{"index.duckdb": true, "index.duckdb.wal": true, "index.duckdb.tmp": true, Reserved: true}
-
-// skipRoot reports whether a direct child of the swept root is not data. Deeper down only the
-// temporary files of atomicfile (".tmp-*") are skipped: a nested "Cargo.lock" is the owner's file.
-func skipRoot(name string, skip map[string]bool) bool {
-	return skip[name] || isTemp(name) || strings.HasSuffix(name, ".partial") || strings.HasSuffix(name, ".lock")
-}
-
-func isTemp(name string) bool { return strings.HasPrefix(name, ".tmp-") }
-
 // Snapshot implements domain.Snapshotter.
 func (s *Snapshotter) Snapshot(ctx context.Context, req domain.SnapshotRequest) (*domain.Snapshot, error) {
 	if s.DataDir == "" {
@@ -85,7 +67,7 @@ func (s *Snapshotter) Snapshot(ctx context.Context, req domain.SnapshotRequest) 
 
 	inst := layout.NewInstance(s.DataDir)
 
-	parts, err := sweep(inst.Dir(), "instance", instanceSkip)
+	parts, err := sweep(inst.Dir(), "instance", domain.InstanceRootSkipped)
 	if err != nil {
 		return fail(err)
 	}
@@ -125,7 +107,7 @@ func (s *Snapshotter) addProfile(ctx context.Context, snap *domain.Snapshot, sta
 
 	prefix := path.Join("users", src.Scope.User, "profiles", src.Scope.Profile)
 
-	files, err := sweep(prof.Dir(), prefix, profileSkip)
+	files, err := sweep(prof.Dir(), prefix, domain.ProfileRootSkipped)
 	if err != nil {
 		return err
 	}
@@ -208,7 +190,7 @@ func openFile(p string) func() (io.ReadCloser, error) {
 // sweep lists the regular files under root as parts named prefix/<relative path>. Symbolic links,
 // sockets and pipes are skipped (a link could name a file outside the data directory); skipped
 // names are not part of the data (see instanceSkip and profileSkip).
-func sweep(root, prefix string, skip map[string]bool) ([]domain.StagedPart, error) {
+func sweep(root, prefix string, skipRoot func(string) bool) ([]domain.StagedPart, error) {
 	var parts []domain.StagedPart
 
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -224,7 +206,7 @@ func sweep(root, prefix string, skip map[string]bool) ([]domain.StagedPart, erro
 			return nil
 		}
 
-		if (filepath.Dir(p) == root && skipRoot(d.Name(), skip)) || (!d.IsDir() && isTemp(d.Name())) {
+		if (filepath.Dir(p) == root && skipRoot(d.Name())) || (!d.IsDir() && domain.IsTempName(d.Name())) {
 			return skipEntry(d)
 		}
 

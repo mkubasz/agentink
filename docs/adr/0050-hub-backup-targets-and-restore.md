@@ -99,6 +99,12 @@ a table created from `buildSchemaSQL()` restores the rows. **Decision: per-table
 never `EXPORT DATABASE`.** (Executing `CREATE PROPERTY GRAPH` as a prepared statement still crashes the driver,
 cwida/duckpgq-extension#390; the existing unprepared path is the only way to create the graph, and the export never needs it.)
 
+## Restore rebuilds the index (2026-12-29)
+The index is derived from the durable files (ADR 0012), so the first restore implementation drops a restored profile's
+`index.duckdb` and lets the hub rebuild it. The Parquet export remains a verified portable copy; importing it is a later
+optimisation (spec Q11). The apply swaps whole directories with a journal (`<dir>.restore-new`, `apply.json`, `<dir>.restore-old`)
+because a rename of a directory is the only atomic step the filesystem offers; the staged tree is checksummed twice, at stage and at build.
+
 ## Alternatives
 - **Copy `hub.duckdb`.** Rejected: it is deleted at the next start, tied to one DuckDB version, and would give
   a false sense of safety, since the index is not the truth.

@@ -97,9 +97,16 @@ sequenceDiagram
   H-->>U: staged, restart to apply
   U->>H: restart
   H->>D: apply staged files, before the index opens
-  H->>D: import Parquet export or rebuild the index
+  H->>D: drop the derived index; the hub rebuilds it from the restored files
   H-->>U: ready
 ```
+
+In code (`internal/backups/restore`): `Stage` writes `restore-pending/tree/...` then `pending.json` last; `Apply` runs under the
+data lock before the layout check, builds `<dir>.restore-new` per directory (the instance and each profile of the scope), writes the
+journal `apply.json` (the commit), swaps each directory (`<dir>` to `<dir>.restore-old`, new to `<dir>`) and journals each swap. A crash
+at any step is finished or restarted by the next start; a failed swap puts the old directories back and leaves `failed.json`. Files of
+`instance/` that are not part of a set (locks, migration journal, run history) are carried over. A restore of one profile builds and swaps
+only that profile's directory. The Parquet import of the index is not done yet (spec Q11).
 
 If the apply fails the hub restores the safety copy; if it crashes between staging and applying, the next start
 finishes the apply once or leaves the old data untouched.

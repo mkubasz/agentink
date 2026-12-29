@@ -209,6 +209,10 @@ public recipient or the passphrase could forge a consistent set.
 - **A. Encrypt every object, Parquet included, and decrypt into a temporary directory on restore (recommended).**
 - B. Use Parquet modular encryption. Less portable across readers; not recommended.
 
+### Q11. Does a restore import the Parquet index, or only rebuild it from the restored files? (open)
+- **A. Rebuild only for now: the apply drops `index.duckdb` and the hub rebuilds it from the restored files, as it does for any derived index (recommended). The Parquet export stays a verified, portable copy; the import path (clean DDL, row counts against the manifest, property graph) follows with the hub wiring in plan item 7.**
+- B. Import the Parquet tables at apply time, before the index opens (faster on a big index, adds DuckDB and DuckPGQ to the start path and a second source of truth).
+
 ## Plan
 Test first, one slice at a time; every phase ends with `just gate`, and `just e2e` at the end of the last one.
 - [x] **0. Documents.** This spec, ADR 0050 and 0051, `docs/architecture/backup.md`, rows in `docs/adr/README.md`.
@@ -228,9 +232,12 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
   snapshotter (`CHECKPOINT` and the export under the
   index mutex, the durable files copied with their checksums), `internal/platform/ageseal` (always-on age encryption),
   the local adapter, the run slice, retention.
-- [ ] **5. Restore** (whole instance or one profile; a restore of profile A never touches B). Verify, create the clean schema from the DDL, import the compatible tables, rebuild the rest,
+- [x] **5. Restore** (whole instance or one profile; a restore of profile A never touches B). Verify, create the clean schema from the DDL, import the compatible tables, rebuild the rest,
   recreate the property graph, check row counts against the manifest, safety backup, staging, apply-before-index-open at start (amends the start
   path in `duckindex`), rollback on a failed apply; a crash test between staging and apply.
+  Done in `internal/backups/restore` and `cmd/agentinkd/restore.go`, except the Parquet import of the index: a restored profile has its
+  `index.duckdb` dropped and the hub rebuilds it from the restored files (see Q11). The property graph and row-count check of an import belong to that
+  later step.
 - [ ] **6. SFTP and S3 adapters** (`pkg/sftp`; S3 with `aws-sdk-go-v2`). Conformance suite shared with the local adapter; SFTP against a test
   server, S3 against a local S3-compatible server in the test; host key pinning and TLS verification tests.
 - [ ] **7. API, CLI and SSE.** The `/v1/backup/...` routes, `agentink-cli backup ...` and `agentink-cli db schema show|verify`, `db reset --yes`, hub events, the
@@ -295,3 +302,10 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
   Found while building: `duckindex` was 160 lines from its package-size ceiling, so the schema code and the mirror tables went to
   `indexbackup`; the mirror tables are created by the mirror, not by the index DDL, so they are neither exported nor in the fingerprint.
   Not done yet: restore (5), SFTP and S3 (6), API, CLI, scheduler and events wiring (7), web client (8).
+- 2026-12-29 — implemented plan item 5 (restore): `restore.Stage` verifies the set (sha256 chain, then each decrypted part against the
+  manifest), refuses a wrong key, a tampered object, a missing profile, a wrong confirmation or a second pending restore, takes a safety
+  backup through the backup run, and writes `restore-pending/pending.json` last. `restore.Apply` runs at start under the data lock, before the
+  layout check and before any index opens (`cmd/agentinkd/restore.go`): it builds `<dir>.restore-new` for the instance and each profile,
+  commits with `apply.json`, swaps each directory journaled, rolls the old data back on a failed swap, and finishes or restarts cleanly after a
+  crash at any of the 12 named steps (test `CrashAtEveryStep`). A one-profile restore touches only that profile's directory (byte-identity test).
+  Instance files that are not part of a set (locks, migration journal, this machine's run history) are carried over, not restored.
