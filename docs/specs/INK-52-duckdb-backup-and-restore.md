@@ -133,6 +133,14 @@ deleting. ADR 0019 is not amended; its tables and the property graph are recreat
 - Choosing a DuckDB major upgrade; the Parquet export only keeps a backup readable across versions.
 - A graphical editor for the YAML beyond the settings form.
 
+## Next releases
+Decided to wait, kept here so they are not lost (owner, 2026-12-29):
+- **Signed manifest** (Q9-B): sign the manifest with an age identity or an ed25519 key held in the password manager, to detect a forged
+  set written by someone with write access to a target. Not needed for the first release (threat model: a lost disk, a leaked target).
+- **Parquet import on restore** (Q11-B): import the index tables at apply time instead of rebuilding the index; only if the rebuild time
+  after a restore proves too long on a large profile.
+- Plan items 6 to 8 (SFTP and S3 adapters, the `/v1/backup/...` routes, `agentink-cli backup` and the Backups view) are the next slices.
+
 ## Clarify
 One round. The recommended answer is first. The owner answers in the panel Inbox; unanswered questions use
 the recommended answer and the assumption is recorded in the Log.
@@ -199,17 +207,17 @@ Answered 2026-12-29: A.
   and the sets of one moment can drift apart.
 - C. One set per user. A middle way that matches no restore the owner asked for.
 
-### Q9. Is a signed manifest needed? (open)
+### Q9. Is a signed manifest needed? (answered 2026-12-29: A now, B kept as an option for a next release)
 Sets are confidential (age) and checksummed (sha256 in the manifest), but anyone who can write to a target and knows the
 public recipient or the passphrase could forge a consistent set.
 - **A. No; the threat model is a lost disk and a leaked target, not a hostile writer of the target (recommended).**
 - B. Sign the manifest with an age identity or an ed25519 key held in the password manager.
 
-### Q10. Where do the index Parquet files live relative to age? (open)
+### Q10. Where do the index Parquet files live relative to age? (answered 2026-12-29: A)
 - **A. Encrypt every object, Parquet included, and decrypt into a temporary directory on restore (recommended).**
 - B. Use Parquet modular encryption. Less portable across readers; not recommended.
 
-### Q11. Does a restore import the Parquet index, or only rebuild it from the restored files? (open)
+### Q11. Does a restore import the Parquet index, or only rebuild it from the restored files? (answered 2026-12-29: A)
 - **A. Rebuild only for now: the apply drops `index.duckdb` and the hub rebuilds it from the restored files, as it does for any derived index (recommended). The Parquet export stays a verified, portable copy; the import path (clean DDL, row counts against the manifest, property graph) follows with the hub wiring in plan item 7.**
 - B. Import the Parquet tables at apply time, before the index opens (faster on a big index, adds DuckDB and DuckPGQ to the start path and a second source of truth).
 
@@ -309,3 +317,4 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
   commits with `apply.json`, swaps each directory journaled, rolls the old data back on a failed swap, and finishes or restarts cleanly after a
   crash at any of the 12 named steps (test `CrashAtEveryStep`). A one-profile restore touches only that profile's directory (byte-identity test).
   Instance files that are not part of a set (locks, migration journal, this machine's run history) are carried over, not restored.
+- 2026-12-29 — the owner answered Q9 (A now; B, the signed manifest, is recorded under *Next releases*), Q10 (A: encrypt every object, Parquet included) and Q11 (A: restore rebuilds the index, no Parquet import yet).
