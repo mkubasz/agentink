@@ -118,6 +118,23 @@ Size note (2026-12-28): `internal/app` stays under the 3000-line package ceiling
 from `App`, moved to `internal/app/knowledgebridge` (`AutoWorker`, `StewardCompleter`); the composition root builds them and orders reuses the completer. The runtime types stay in
 `internal/app` because every `App` method reaches them. No diagram changes: both pieces were already boxes inside the composition root.
 
+Design (2026-12-29, INK-69 H3, before the code):
+
+- **Layout is wired.** `app.New` builds one `layout.Instance` (`HostRuntime`) and one `layout.Profile` per `ProfileRuntime`; every store of the instance or of a profile gets its path from them. A lint-style test
+  (`TestNoHandJoinedDataDir`) parses the non-test files of `internal/app` and fails for any `filepath.Join` whose first argument names `DataDir`, except a small explicit allow-list of host-level runtime
+  directories (`render/`, the typst cache). The hub never reads the old layout: `app.New` refuses a data directory that has `projects/` and no `instance/layout.json` (naming `agentink-cli instance migrate`),
+  and writes `instance/layout.json` (version 2) and the default profile's `profile.json` on a fresh directory.
+- **The opener is the real one.** `profileOpener` resolves the scope with `layout.NewProfile`. The default profile is created on first use; any other profile must already exist on disk (`profile.json`), else
+  `ErrProfileNotFound`, and no directory is ever created by an open (Q9 = A). A profile that exists but whose modules this build cannot compose yet answers `errProfileNotComposed`: composing a second profile is
+  slice H5, together with `POST /v1/profiles` and the isolation suite, so until then only the default scope can be reached.
+- **Idle close.** `tenancy.Registry` gets `SetBusy(func(T) bool)` and a closing tombstone: while `CloseIdle` closes a runtime, an `Acquire` for the same scope waits for the close to finish and then opens a fresh one
+  (two DuckDB handles on one file would fail). A runtime is busy when it has a use (a request, an SSE stream, a channel socket: every profile route holds one for its whole duration in H4) or a mission that is
+  active or in flight. `agentinkd` runs the sweeper as a managed `lifecycleUnit` (`profile-idle`): a ticker, `AGENTINK_PROFILE_IDLE` (default 15 minutes, Q6 = A; `0` or `off` turns it off), joined into the one
+  bounded shutdown. The hub holds the default profile's use for its whole life, so today the sweeper closes nothing in a running hub; the machinery is proven with a stand-in runtime and a real `ProfileRuntime` in tests.
+- **DuckDB budget.** `duckindex.OpenWith` applies `SET memory_limit` and `SET threads` after the file opens; `AGENTINK_DUCKDB_MEMORY_LIMIT` (default `512MB`, validated as a number and a unit so it can be put in a statement)
+  and `AGENTINK_DUCKDB_THREADS` (default 2) feed it.
+- **Close order.** Workers and modules stop first (they reach host parts), then the profile (index, then store), then the instance log, which every profile's writers may still use until they stop.
+
 Rules: a profile that does not exist is `404` (only `POST /v1/profiles` creates one); a runtime with an open request, SSE stream, channel socket or running mission is not idle; the header never reaches
 another user; `client` tokens are bound to user and profile in rollout step (d); every route is classified host, profile, instance or public in the `routes_scope` golden.
 The field-by-field table (with the ambiguous ones, such as `inkmodule`, `hostLink`, `share`, `agentRefs`) is in INK-69.
