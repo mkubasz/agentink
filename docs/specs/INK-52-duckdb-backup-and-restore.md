@@ -245,7 +245,7 @@ Skutek: trasy `/v1/backup/...` wolno wołać zdalnie tylko z tokenem, który ma 
 - B: także domyślny łańcuch AWS.
 Właściciel: na razie A; później wartości ze zmiennych środowiskowych mają pochodzić z Vault. Schemat `vault:` jest zarezerwowany (patrz *Next releases*), bez adaptera teraz.
 
-### Q17. Jak wyrażamy „administratora instancji” w tokenie `client`? (otwarte, wynika z Q13 = B)
+### Q17. Jak wyrażamy „administratora instancji” w tokenie `client`? (odpowiedź 2026-12-29: A, wynika z Q13 = B)
 Dziś token `client` ma zakres użytkownik+profil (INK-69 H6) i nie ma pojęcia zdolności instancji; rola `admin` istnieje w opisie użytkowników (INK-66), ale nie w tokenie.
 - **A (zalecane):** token dostaje jawną zdolność `instance_admin`, nadawaną tylko lokalnie (`agentink-cli device add --instance-admin`), niewidoczną w nagłówku i nieprzenoszalną; zdolność daje dostęp wyłącznie do tras klasy `instance` na liście dozwolonych (backup), nie do uruchamiania misji ani plików hosta.
 - B: osobny rodzaj tokenu `admin`, niezwiązany z profilem.
@@ -349,3 +349,4 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
   Instance files that are not part of a set (locks, migration journal, this machine's run history) are carried over, not restored.
 - 2026-12-29 — the owner answered Q9 (A now; B, the signed manifest, is recorded under *Next releases*), Q10 (A: encrypt every object, Parquet included) and Q11 (A: restore rebuilds the index, no Parquet import yet).
 - 2026-12-29 — the owner answered Q12 (A: the owner supplies and pins the SFTP host key, no silent trust), Q13 (**B**, differs from the recommendation: also remotely, for an instance administrator with a `client` token; this opens Q17, how that capability is expressed), Q14 (**B**: cron expression), Q15 (A: the hub exits with a restart code and the supervisor restarts it) and Q16 (A for now: explicit secret references only; `vault:` is reserved for later). Plan items 6 to 8 are unblocked except the token capability of Q17 for the remote routes.
+- 2026-12-29 — the owner answered Q17: A (a token carries an explicit `instance_admin` capability, granted only locally with `agentink-cli device add --instance-admin`, never from a header, limited to an allow-list of `instance`-class routes: the backup routes). Plan items 6 to 8 are fully unblocked.
