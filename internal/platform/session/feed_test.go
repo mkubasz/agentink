@@ -295,8 +295,11 @@ func TestFeed_OnlyTheAllowListReachesTheChannelWithIdsAndNoWords(t *testing.T) {
 	got := r.wakeAndWait(2)
 
 	want := []string{ev("question_asked", "q1", 1), ev("answer_recorded", "q1", 1)}
-	// Projects are visited in slug order: atlas (the answer) before shop (the question).
-	slices.Reverse(want)
+
+	// The order across projects is not part of the contract: the cursors are per project, and a
+	// doorbell rung between two publishes makes two passes. Only the set of events is asserted.
+	slices.Sort(got)
+	slices.Sort(want)
 
 	if !slices.Equal(got, want) {
 		t.Fatalf("channel = %v, want %v", got, want)
