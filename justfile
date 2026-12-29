@@ -15,10 +15,11 @@ improve_hub := "http://" + env("AGENTINK_HTTP", "127.0.0.1:11975")
 default:
     @just --list
 
-# Build .bin/daemon/agentinkd and .bin/cli/agentink-cli.
+# Build .bin/daemon/agentinkd, .bin/cli/agentink-cli, and .bin/web/agentink-web.
 build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/daemon/agentinkd ./cmd/agentinkd
     {{go}} build -ldflags "{{ldflags}}" -o .bin/cli/agentink-cli ./cmd/agentink-cli
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/web/agentink-web ./cmd/agentink-web
 
 # Build .bin/cli/agentink-cli-linux-arm64 and .bin/cli/agentink-cli-linux-amd64, for a VPS (no cgo, one file).
 build-linux:
@@ -151,12 +152,17 @@ build-debug:
     {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/agentinkd ./cmd/agentinkd
     {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/agentink-cli ./cmd/agentink-cli
 
-# Build and symlink .bin/cli/agentink-cli and .bin/daemon/agentinkd into ~/.local/bin so `agentink-cli` is always on PATH.
+# Build and symlink agentink-cli, agentinkd, and agentink-web into ~/.local/bin so they are always on PATH.
 install: build
     mkdir -p "$HOME/.local/bin"
     ln -sf "$PWD/.bin/cli/agentink-cli" "$HOME/.local/bin/agentink-cli"
     ln -sf "$PWD/.bin/daemon/agentinkd" "$HOME/.local/bin/agentinkd"
-    @echo "installed $HOME/.local/bin/agentink-cli and $HOME/.local/bin/agentinkd"
+    ln -sf "$PWD/.bin/web/agentink-web" "$HOME/.local/bin/agentink-web"
+    @echo "installed $HOME/.local/bin/agentink-cli, $HOME/.local/bin/agentinkd, and $HOME/.local/bin/agentink-web"
+
+# Start the local browser panel (http://127.0.0.1:8090) proxying the running agentinkd API (http://127.0.0.1:11975).
+web-run listen="127.0.0.1:8090" hub=improve_hub: build
+    ./.bin/web/agentink-web --listen "{{listen}}" --hub "{{hub}}"
 
 # Go tests, Python test suites (worker + the Scout lab template), and native Node ESM web tests.
 test:

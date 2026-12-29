@@ -23,8 +23,13 @@ import (
 
 // Options configures the server.
 type Options struct {
-	// HubSocket is the hub's web socket (agentinkd --web-socket).
+	// HubSocket is the hub's web socket (agentinkd --web-socket). Takes precedence over HubURL.
 	HubSocket string
+	// HubURL is a loopback HTTP base URL for a running agentinkd web API (e.g. http://127.0.0.1:11975),
+	// used by standalone browser shells when HubSocket is empty.
+	HubURL string
+	// ListenAddr is the loopback address Start listens on (default "127.0.0.1:0").
+	ListenAddr string
 	// UI overrides the embedded UI assets, for live development from disk (AGENTINK_UI_DIR).
 	UI fs.FS
 	// Fonts is served under /fonts/.
@@ -35,18 +40,26 @@ type Options struct {
 // Routes that are socket-only for the CLI (/v1/devices*) are never forwarded, as a second line
 // behind the route set of web.sock itself (security.md #20).
 func Handler(o Options) http.Handler {
+	target := &url.URL{Scheme: "http", Host: "hub"}
+	transport := &http.Transport{
+		MaxIdleConns:    16,
+		IdleConnTimeout: 30 * time.Second,
+	}
+
+	if o.HubSocket != "" || o.HubURL == "" {
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", o.HubSocket)
+		}
+	} else if u, err := url.Parse(o.HubURL); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+		target = &url.URL{Scheme: u.Scheme, Host: u.Host}
+	}
+
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(&url.URL{Scheme: "http", Host: "hub"})
+			pr.SetURL(target)
 			pr.Out.Host = pr.In.Host // the hub's origin checks compare Origin with Host
 		},
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", o.HubSocket)
-			},
-			MaxIdleConns:    16,
-			IdleConnTimeout: 30 * time.Second,
-		},
+		Transport:     transport,
 		FlushInterval: -1, // server-sent events must reach the window as they happen
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			log.Printf("uiserver: hub unreachable: %v", err)
@@ -81,9 +94,14 @@ type Server struct {
 	url string
 }
 
-// Start listens on a random loopback port and serves Handler(o) there.
+// Start listens on o.ListenAddr (default "127.0.0.1:0", loopback only) and serves Handler(o) there.
 func Start(ctx context.Context, o Options) (*Server, error) {
-	ln, err := httpapi.ListenLoopback(ctx, "127.0.0.1:0", false)
+	addr := o.ListenAddr
+	if addr == "" {
+		addr = "127.0.0.1:0"
+	}
+
+	ln, err := httpapi.ListenLoopback(ctx, addr, false)
 	if err != nil {
 		return nil, fmt.Errorf("uiserver: listen: %w", err)
 	}

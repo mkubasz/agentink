@@ -234,3 +234,33 @@ func TestHandler_AnswersBadGatewayWhenTheHubIsDown(t *testing.T) {
 		t.Fatalf("hub down = %d, want 502", res.StatusCode)
 	}
 }
+
+func TestHandler_ProxiesToLoopbackHubURLKeepingHost(t *testing.T) {
+	t.Parallel()
+
+	var gotHost, gotPath string
+
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHost, gotPath = r.Host, r.URL.RequestURI()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"version":"http-hub"}`))
+	}))
+	t.Cleanup(hub.Close)
+
+	shell := httptest.NewServer(uiserver.Handler(uiserver.Options{HubURL: hub.URL, Fonts: fstest.MapFS{}}))
+	t.Cleanup(shell.Close)
+
+	res, body := get(t, shell.URL+"/v1/status", nil)
+	if res.StatusCode != http.StatusOK || !strings.Contains(body, `"version":"http-hub"`) {
+		t.Fatalf("GET /v1/status = %d %q", res.StatusCode, body)
+	}
+
+	if gotPath != "/v1/status" || gotHost != strings.TrimPrefix(shell.URL, "http://") {
+		t.Fatalf("hub saw path %q host %q", gotPath, gotHost)
+	}
+
+	if res, _ := get(t, shell.URL+"/v1/devices", nil); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /v1/devices over HubURL = %d, want 404", res.StatusCode)
+	}
+}

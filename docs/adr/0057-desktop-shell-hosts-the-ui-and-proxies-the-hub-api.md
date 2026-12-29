@@ -26,7 +26,9 @@ must also be inside the application, which a hub-embedded UI cannot do.
    launch routes behind the local guard) is served on `web.sock` (`0600`, profile directory). In local mode
    the hub's TCP listener is off. The full API stays on `hub.sock` for the CLI.
 4. **The hub has no browser surface.** It loses the `/` handler, `--web-dir` and the panel stdout line. Its TCP
-   listener, where enabled (Kubernetes, remote use), serves the API only.
+   listener, where enabled (Kubernetes, remote use), serves the API only. When local browser access is wanted
+   without the Wails window, the separate thin shell `cmd/agentink-web` runs `desktop/shell/uiserver` on
+   loopback (`127.0.0.1:8090`) and proxies `/v1/*` to `agentinkd` without embedding UI into `agentinkd`.
 5. **Kubernetes becomes an API deployment.** `deploy/k8s` keeps the hub, the volume and WebDAV; the browser
    route and the WebGPU gate of ADR 0046 are dropped. Clients of a cluster hub are desktop and tablet shells
    (INK-55).
