@@ -6,7 +6,7 @@ sequenceDiagram
   participant T as Enabled targets
   U->>H: backup run
   H->>S: snapshot (CHECKPOINT, export index, copy files)
-  S-->>H: staged set and manifest
+  S-->>H: staged set and manifest (every object sealed with age)
   loop every enabled target
     H->>R: resolve references for this target
     R-->>H: values, used once

@@ -1,10 +1,18 @@
 flowchart TB
-  req["Request: Bearer names the user, X-AgentInk-Profile picks the profile"] --> mw["tenancy.Middleware: Scope(user, profile), no header = default"]
-  mw --> reg["tenancy.Registry: Acquire(scope), CloseIdle on a ticker"]
-  reg -->|"open once"| pa["ProfileRuntime owner/default: store, bus, index.duckdb, workers, SSE, activation + feed"]
-  reg -.->|"lazy, closed when idle"| pb["ProfileRuntime anna/herbarium"]
-  host["HostRuntime: runners, sandboxes, quotas, listeners, device tokens, vaults, session hub"] --- reg
-  host --> inst["instance/: layout.json, hub log, vaults"]
+  req["Request: Bearer names the user, X-AgentInk-Profile picks the profile"] --> mw["tenancy.Middleware: Scope(user, profile); no header = default profile; a bad name is 400"]
+  mw --> gate["scopegate.Gate: the class of the matched route"]
+  gate -->|"public"| pub["public: liveness, readiness (no scope, no runtime)"]
+  gate -->|"host"| hostc["host: folder picker, village styles, prompt transform"]
+  gate -->|"instance"| instc["instance: devices, machines, credential vaults, GET/POST /v1/profiles (no runtime)"]
+  gate -->|"profile: Acquire(scope), held until the handler returns"| reg["tenancy.Registry: one open per scope, CloseIdle on a ticker (AGENTINK_PROFILE_IDLE, default 15 min); busy = request, SSE stream, channel socket or active mission"]
+  reg -->|"open once"| pa["ProfileRuntime owner/default: composed App shell, own mux and webMux, own SSE broker, store, bus, index.duckdb, workers, workflow library"]
+  reg -.->|"lazy, closed when idle"| pb["ProfileRuntime anna/herbarium: the same composition, its own mux, SSE broker, store and index"]
+  host["HostRuntime: runners, sandboxes, quotas, listeners, device tokens, vaults, remote hosts"] --- reg
+  host --> istore["Instance store: instance/projects/hub/events.jsonl + hostBus carry the hub events (devices, machines)"]
+  host --> sh["Session hub (host level): Hold per scope, holds each profile's session runtime, CloseIdle before the profile sweep"]
+  pa --> feed["Feed table: each profile's activation + feed, filled at open, cleared at close; one doorbell reaction on the profile bus rings Wake(scope)"]
+  pb -.-> feed
+  feed --> sh
   pa --> dpa["users/owner/profiles/default"]
   pb --> dpb["users/anna/profiles/herbarium"]
   mig["Migration at start (lock, backup, journal, renames) or agentink-cli instance migrate"] -.->|"moves projects/"| dpa

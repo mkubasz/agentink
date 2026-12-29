@@ -1,6 +1,13 @@
 flowchart LR
-  ui["Shared web UI"] --> proxy["Shell proxy: connection = instance or local core, user, profile"]
-  proxy -->|"credential + X-AgentInk-Profile"| hub["Hub instance: full domain, DuckDB, missions"]
-  proxy -->|"in-process /v1 subset"| local["Local core in the app: DuckDB built for mobile, no subprocess"]
-  local -. "handoff" .-> bundle["Profile bundle: export, import"]
-  bundle -. "handoff" .-> hub
+  subgraph clients["Thin clients: no DuckDB, no local core, no device home, no handoff"]
+    web["Wails shell: the shared web UI page"]
+    kt["Native Kotlin UI (Android, iOS)"]
+    cli["agentink-cli"]
+  end
+  sq[("Minimal SQLite store, at most: connections, channel cursor, preferences, small cache")]
+  web -.-> sq
+  kt -.-> sq
+  web -->|"/v1 HTTP and SSE through the shell proxy"| hub
+  kt -->|"/v1 REST, SSE for the activity stream, /v1/session WebSocket for commands"| hub
+  cli -->|"/v1 over the Unix socket"| hub
+  hub["agentinkd: the only place for a profile's events, DuckDB index, missions and workers (credential + X-AgentInk-Profile)"]
