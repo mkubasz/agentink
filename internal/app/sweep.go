@@ -40,6 +40,12 @@ func (a *App) sweep(ctx context.Context, idle, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			// The channel's runtimes first: they hold their profile, so a profile with no open socket
+			// can go idle in the same pass, and one with a socket cannot.
+			if n, err := a.closeIdleSessions(idle); err != nil {
+				a.logger.Error("closing idle channels failed", "closed", n, "err", err)
+			}
+
 			n, err := a.runtimes.CloseIdle(idle)
 			if err != nil {
 				a.logger.Error("closing idle profiles failed", "closed", n, "err", err)

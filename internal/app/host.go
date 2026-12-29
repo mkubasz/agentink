@@ -18,6 +18,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/layout"
 	"github.com/mkubasz/agentink/internal/platform/session"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
@@ -60,6 +61,11 @@ type HostRuntime struct {
 	devices    *inkdomain.Devices // projected from the instance's bus
 
 	accounts *accounts.Service // the profiles of the instance (INK-69 H5)
+
+	// runtimes opens a profile's runtime on first use and closes idle ones; feeds maps the scope of
+	// every open profile to its event store for the session channel's feed (INK-69 H7).
+	runtimes *tenancy.Registry[*ProfileRuntime]
+	feeds    sync.Map
 
 	runtime       agentruntime.Runtime
 	agentRefs     *agentruntime.Refs

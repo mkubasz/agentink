@@ -77,6 +77,17 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The socket holds its profile for as long as it lives, and a profile that does not exist is a
+	// 404 before the upgrade: no session directory is made for it (Q9 = A).
+	release, code, err := h.holdProfile(r.Context(), scope)
+	if err != nil {
+		httpapi.WriteError(w, code, err)
+
+		return
+	}
+
+	defer release()
+
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{Subprotocol}, OriginPatterns: h.cfg.OriginPatterns})
 	if err != nil { // Accept has answered 4xx itself (Origin, upgrade headers)
 		h.cfg.Logger.Info("session upgrade refused", slog.String("device", device))
@@ -103,6 +114,24 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
 	defer h.remove(c)
 
 	c.run(scope)
+}
+
+// holdProfile takes the profile of scope from the host, or says which status to answer.
+func (h *Hub) holdProfile(ctx context.Context, scope tenancy.Scope) (func(), int, error) {
+	if h.cfg.Hold == nil {
+		return func() {}, 0, nil
+	}
+
+	release, err := h.cfg.Hold(ctx, scope)
+
+	switch {
+	case err == nil:
+		return release, 0, nil
+	case errors.Is(err, ErrNoProfile):
+		return nil, http.StatusNotFound, err
+	default:
+		return nil, http.StatusServiceUnavailable, err
+	}
 }
 
 func (c *conn) run(scope tenancy.Scope) {

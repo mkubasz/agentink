@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/app/health"
+
 	"github.com/mkubasz/agentink/internal/accounts"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
@@ -37,7 +39,6 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/config"
-	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/layout"
@@ -66,7 +67,6 @@ type App struct {
 	*HostRuntime
 	*ProfileRuntime
 
-	runtimes       *tenancy.Registry[*ProfileRuntime]
 	releaseDefault func() // gives back the default profile's use; Close calls it first
 }
 
@@ -92,7 +92,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	// The profile is opened through the registry like any other will be (slice H3);
 	// the hub holds its use for its whole life, so it is never closed as idle.
-	runtimes := tenancy.NewRegistry(profileOpener(cfg, logger, host.composeProfile))
+	runtimes := tenancy.NewRegistry(host.profileOpener(cfg, logger))
 	runtimes.SetBusy((*ProfileRuntime).busy)
 
 	prof, release, err := runtimes.Acquire(context.Background(), tenancy.DefaultScope())
@@ -103,10 +103,13 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	a := &App{HostRuntime: host, ProfileRuntime: prof, runtimes: runtimes, releaseDefault: release}
+	host.runtimes = runtimes
+	host.trackFeed(prof)
+
+	a := &App{HostRuntime: host, ProfileRuntime: prof, releaseDefault: release}
 
 	a.composeModules(cfg, logger)
-	a.health = newHealthHandler(cfg.DataDir, a.duck, logger)
+	a.health = health.New(cfg.DataDir, a.duck, logger)
 	a.newHostsModule(logger)
 
 	if err := a.wire(); err != nil {
@@ -254,17 +257,19 @@ func (a *App) subscribeProjections() {
 func (a *App) wireReactors() {
 	a.inkModule.RegisterReactions(a.bus)
 
-	if a.cfg.SessionBridge == "on" && a.isDefault() { // off for a zero-value config, so tests never start the feed
+	if a.cfg.SessionBridge == "on" { // off for a zero-value config, so tests never start the feed
 		// The bus only rings the doorbell (ADR 0069): the profile's feed reads the project logs
 		// after its durable cursor, so a full queue, a crash or a closed hub loses nothing.
-		hub := a.SessionHub()
+		// Every profile has its own: it rings for its own scope, and once at open so that a profile
+		// that was closed catches up from its durable cursor as soon as it is back.
+		hub, scope := a.SessionHub(), a.scope
 		a.bus.React("session.feed.doorbell", func(context.Context, eventlog.Envelope) error {
-			hub.Wake(tenancy.DefaultScope())
+			hub.Wake(scope)
 
 			return nil
 		}, session.FeedTypes()...)
 
-		hub.Wake(tenancy.DefaultScope()) // catch up at start
+		hub.Wake(scope) // catch up at start
 	}
 
 	publishSSE := func(_ context.Context, e eventlog.Envelope) error {
@@ -381,30 +386,6 @@ func openAuxiliaryVaults(paths layout.Instance, stewardOffline bool) (*scoutdoma
 	}
 
 	return scoutVault, stewardVault, nil
-}
-
-func newHealthHandler(dataDir string, duck *duckindex.Index, logger *slog.Logger) *httpapi.HealthHandler {
-	return httpapi.NewHealthHandler([]httpapi.DependencyCheck{
-		{
-			Name: "eventlog",
-			Check: func(context.Context) error {
-				info, err := os.Stat(dataDir)
-				if err != nil {
-					return err
-				}
-
-				if !info.IsDir() {
-					return fmt.Errorf("app: data dir %q is not a directory", dataDir)
-				}
-
-				return nil
-			},
-		},
-		{
-			Name:  "duckdb",
-			Check: duck.Ping,
-		},
-	}, logger)
 }
 
 // wireShare builds the readers' WebDAV tree under <data>/dav and hands every
@@ -808,70 +789,15 @@ func (a *App) RemoteHandler() http.Handler {
 	bearer := a.bearer
 	a.bearerMu.Unlock()
 
-	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, bearer.Wrap(withSessionRoute(sessions, a.webRoutes()))))
-}
-
-// SessionHub is the hub of the WebSocket session channel (INK-68, ADR 0067), created on first
-// use. It is served on the remote listener and on web.sock, never on the loopback web listener,
-// and runs as a managed lifecycle unit of agentinkd.
-func (a *App) SessionHub() *session.Hub {
-	a.sessionsMu.Lock()
-	defer a.sessionsMu.Unlock()
-
-	if a.sessions == nil {
-		cfg := session.Config{
-			DataDir: a.cfg.DataDir, OriginPatterns: a.cfg.HTTPAllowedHosts, Logger: a.logger, OnRevoked: a.OnDeviceRevoked,
-			Answerer: channelAnswerer{confirm: a.confirmerFor},
-		}
-
-		if a.cfg.SessionBridge == "on" && a.isDefault() { // off for a zero-value config: no feed goroutine, no cursor file
-			cfg.Feed = a.sessionFeed
-		}
-
-		a.sessions = session.New(cfg)
-	}
-
-	return a.sessions
-}
-
-// sessionFeed is the domain event source of a profile for the session channel: the default
-// profile's event store, nothing for any other profile (INK-69 slice H7
-// gives each profile its own).
-func (a *App) sessionFeed(scope tenancy.Scope) session.FeedSource {
-	if scope != tenancy.DefaultScope() {
-		return nil
-	}
-
-	return a.store
+	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, bearer.Wrap(session.WithRoute(sessions, a.webRoutes()))))
 }
 
 func (a *App) withSession(next http.Handler) http.Handler {
-	return withSessionRoute(a.SessionHub(), next)
-}
-
-// withSessionRoute serves GET /v1/session from the hub and everything else from next. The
-// route is not in the shared mux, so no listener gets it by accident.
-func withSessionRoute(hub *session.Hub, next http.Handler) http.Handler {
-	sessionHandler := hub.Handler()
-
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/v1/session" {
-			sessionHandler.ServeHTTP(w, r)
-
-			return
-		}
-
-		next.ServeHTTP(w, r)
-	})
+	return session.WithRoute(a.SessionHub(), next)
 }
 
 // ActiveClientTokens counts the client devices that can still sign in to the remote listener.
 func (a *App) ActiveClientTokens() int { return a.devices.ActiveClients() }
-
-// OnDeviceRevoked calls fn with the device name each time a device is revoked, after the
-// projection changed. The session channel uses it to close a revoked device's sockets. fn must
-// not block; the returned function removes the hook.
-func (a *App) OnDeviceRevoked(fn func(name string)) (cancel func()) { return a.devices.OnRevoked(fn) }
 
 // launchGuard protects the TCP endpoints that start missions or read host files
 // (ADR 0013). With HTTPTrustProxy the operator vouches for an authenticating

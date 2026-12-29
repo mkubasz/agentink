@@ -128,6 +128,8 @@ type ProfileRuntime struct {
 	installer *installer.Installer
 	resume    *resume.Service
 
+	afterClose func() // the host forgets this runtime once it is closed
+
 	onClose func(step string) // tests only: records the order Close releases things in
 
 	once sync.Once
@@ -265,6 +267,10 @@ func (p *ProfileRuntime) quiesce() {
 func (p *ProfileRuntime) Close() error {
 	p.once.Do(func() {
 		var errs []error
+
+		if p.afterClose != nil { // first: no feed may be pointed at a store that is about to close
+			p.afterClose()
+		}
 
 		if p.teardown != nil {
 			errs = append(errs, p.teardown())

@@ -197,7 +197,7 @@ func TestTokens_TheChannelIsBoundToTheTokensProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if w := exchange(t, c, hello(profAlpha)); w["type"] != "welcome" || w["profile"] != profAlpha {
+	if w := exchange(t, c, hello(profAlpha)); w["type"] != frameWelcome || w["profile"] != profAlpha {
 		t.Fatalf("welcome = %v", w)
 	}
 

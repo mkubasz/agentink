@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/mkubasz/agentink/internal/app/scopegate"
-	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
@@ -82,15 +81,4 @@ func bindDeviceScope(ctx context.Context, d api.Device) context.Context {
 	}
 
 	return tenancy.WithBoundScope(ctx, scope)
-}
-
-// confirmerFor is the answer slice of the profile's inbox, held until release: the session channel
-// answers in the profile whose socket sent the command.
-func (a *App) confirmerFor(ctx context.Context, scope tenancy.Scope) (*confirmanswer.Handler, func(), error) {
-	rt, release, err := a.runtimes.Acquire(ctx, scope)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return rt.inboxModule.Confirm(), release, nil
 }
