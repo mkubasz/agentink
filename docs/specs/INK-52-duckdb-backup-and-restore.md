@@ -139,6 +139,7 @@ Decided to wait, kept here so they are not lost (owner, 2026-12-29):
   set written by someone with write access to a target. Not needed for the first release (threat model: a lost disk, a leaked target).
 - **Parquet import on restore** (Q11-B): import the index tables at apply time instead of rebuilding the index; only if the rebuild time
   after a restore proves too long on a large profile.
+- **`vault:` secret scheme** (Q16): the owner wants values that today come from the environment to come from Vault later. `secret:vault:<name>` is reserved in the YAML shape and the `SecretResolver` port; no adapter yet.
 - Plan items 6 to 8 (SFTP and S3 adapters, the `/v1/backup/...` routes, `agentink-cli backup` and the Backups view) are the next slices.
 
 ## Clarify
@@ -220,6 +221,35 @@ public recipient or the passphrase could forge a consistent set.
 ### Q11. Does a restore import the Parquet index, or only rebuild it from the restored files? (answered 2026-12-29: A)
 - **A. Rebuild only for now: the apply drops `index.duckdb` and the hub rebuilds it from the restored files, as it does for any derived index (recommended). The Parquet export stays a verified, portable copy; the import path (clean DDL, row counts against the manifest, property graph) follows with the hub wiring in plan item 7.**
 - B. Import the Parquet tables at apply time, before the index opens (faster on a big index, adds DuckDB and DuckPGQ to the start path and a second source of truth).
+
+### Q12. Jak hub ma zaufać kluczowi hosta SFTP? (odpowiedź 2026-12-29: A)
+- **A (zalecane):** odcisk klucza podaje właściciel (`agentink-cli backup target trust <nazwa>` pokazuje odcisk z serwera, zapis po jawnym potwierdzeniu); zmiana klucza kończy kopię błędem, bez cichego zaufania.
+- B: zaufanie przy pierwszym połączeniu (TOFU) automatycznie.
+- C: systemowy `known_hosts`.
+
+### Q13. Kto może uruchamiać kopie, odtwarzać i zmieniać ustawienia? (odpowiedź 2026-12-29: B)
+- A (zalecane): tylko lokalnie (gniazdo Unix i lokalny interfejs); tokeny `client` dostają 403.
+- **B (wybrane przez właściciela):** także zdalnie, dla administratora instancji z tokenem `client`.
+Skutek: trasy `/v1/backup/...` wolno wołać zdalnie tylko z tokenem, który ma zdolność administratora instancji (patrz Q17); zwykły token `client` zakresu profilu nadal dostaje 403. Odtworzenie wymaga w każdym przypadku wpisanego potwierdzenia z nazwą zestawu.
+
+### Q14. Jaki format ma harmonogram? (odpowiedź 2026-12-29: B)
+- A (zalecane): prosty (`every` lub codziennie o `at`).
+- **B (wybrane przez właściciela):** wyrażenie cron (pięć pól, czas lokalny huba); formularz pokazuje kolejne uruchomienia, a walidacja odrzuca niepoprawne wyrażenie głośnym błędem.
+
+### Q15. Jak działa „odtwórz i zrestartuj”? (odpowiedź 2026-12-29: A)
+- **A (zalecane):** hub kończy pracę z kodem restartu, a nadzorca (powłoka desktop, systemd, Kubernetes) uruchamia go ponownie; odtworzenie jest zastosowane przy starcie przed otwarciem indeksu. Bez nadzorcy CLI i panel mówią „uruchom agentinkd ponownie”.
+- B: zawsze ręczny restart, interfejs tylko etapuje odtworzenie.
+
+### Q16. Jakich poświadczeń używa cel S3? (odpowiedź 2026-12-29: A na razie, wartości z env później w Vault)
+- **A (zalecane):** tylko jawne odwołania do sekretów (`env:`, `file:`, `pm:`) dla klucza dostępu i tajnego.
+- B: także domyślny łańcuch AWS.
+Właściciel: na razie A; później wartości ze zmiennych środowiskowych mają pochodzić z Vault. Schemat `vault:` jest zarezerwowany (patrz *Next releases*), bez adaptera teraz.
+
+### Q17. Jak wyrażamy „administratora instancji” w tokenie `client`? (otwarte, wynika z Q13 = B)
+Dziś token `client` ma zakres użytkownik+profil (INK-69 H6) i nie ma pojęcia zdolności instancji; rola `admin` istnieje w opisie użytkowników (INK-66), ale nie w tokenie.
+- **A (zalecane):** token dostaje jawną zdolność `instance_admin`, nadawaną tylko lokalnie (`agentink-cli device add --instance-admin`), niewidoczną w nagłówku i nieprzenoszalną; zdolność daje dostęp wyłącznie do tras klasy `instance` na liście dozwolonych (backup), nie do uruchamiania misji ani plików hosta.
+- B: osobny rodzaj tokenu `admin`, niezwiązany z profilem.
+- C: cofnąć Q13 do wariantu tylko lokalnego.
 
 ## Plan
 Test first, one slice at a time; every phase ends with `just gate`, and `just e2e` at the end of the last one.
@@ -318,3 +348,4 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
   crash at any of the 12 named steps (test `CrashAtEveryStep`). A one-profile restore touches only that profile's directory (byte-identity test).
   Instance files that are not part of a set (locks, migration journal, this machine's run history) are carried over, not restored.
 - 2026-12-29 — the owner answered Q9 (A now; B, the signed manifest, is recorded under *Next releases*), Q10 (A: encrypt every object, Parquet included) and Q11 (A: restore rebuilds the index, no Parquet import yet).
+- 2026-12-29 — the owner answered Q12 (A: the owner supplies and pins the SFTP host key, no silent trust), Q13 (**B**, differs from the recommendation: also remotely, for an instance administrator with a `client` token; this opens Q17, how that capability is expressed), Q14 (**B**: cron expression), Q15 (A: the hub exits with a restart code and the supervisor restarts it) and Q16 (A for now: explicit secret references only; `vault:` is reserved for later). Plan items 6 to 8 are unblocked except the token capability of Q17 for the remote routes.
