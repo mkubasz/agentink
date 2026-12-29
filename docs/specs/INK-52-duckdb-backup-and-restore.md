@@ -5,10 +5,10 @@ step: analyst
 status: todo
 mode: session
 level: high
-branch: docs/duckdb-backup
+branch: feat/ink-52-backup
 repo: agentink
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-29
 tags: [spec/INK-52, area/platform, area/data]
 ---
 <!-- spec-card -->
@@ -40,27 +40,35 @@ and restore as a managed feature with a place to put the copies that survives th
 cluster), chosen and configured by the owner, with the credentials kept in a password manager.
 
 ## What
-1. **A backup set.** One backup is one directory of files plus a `manifest.json` (id, time, hub version,
-   DuckDB version, file list with sha256 and size, which parts it holds). It holds the durable files of
-   `<data>`, a copy of the backup settings (secret references only), and an **export of the DuckDB index**
-   (the base tables as Parquet, portable across DuckDB versions; the property graph is not exported). Which parts go in is decided by Clarify
-   Q1; the recommended answer is all three.
+1. **A backup set per instance, with a part per profile (Q1 = A, Q8 = A).** One backup is one directory of
+   objects plus a `manifest.json` (id, time, hub version, DuckDB version, cipher and key id, the part list with
+   sha256 and size, and for every profile the schema fingerprint and row counts). It has an **instance part**
+   (`instance/...`: users, devices, machines, tokens as hashes, the instance events, the vaults and settings) and
+   one **profile part** per profile (`users/<user>/profiles/<profile>/...`: the durable files of the profile, its
+   `schema.sql` and an **export of its index** as Parquet, portable across DuckDB versions; the property graph is
+   not exported), and a copy of the backup settings (secret references only). The manifest is the last object
+   written: a set without one is incomplete and is ignored and cleaned up. Profile isolation holds inside the set
+   (a profile's objects sit under its own prefix) and on restore: a restore of profile A never reads or writes B.
+   Paths are built only through `internal/platform/layout`.
+   **Every part is encrypted** client-side with `age` (item 11), local target included.
 2. **Three targets, any subset, one default.** `local` (a directory, default `<data>/backups`), `sftp`
    (host, port, user, remote directory, key or password, pinned host key) and `s3` (endpoint, region, bucket,
    prefix, path-style flag, access key and secret key). A run writes to every **enabled** target; local is
    enabled by default; the owner may enable one, two or all three. Each target keeps its own **retention**
    (keep the last N sets, optionally for D days) and reports its own result, so one failing target does not
    fail the others.
-3. **Settings in a YAML file and in the database.** `<data>/backup.yaml` (mode `0600`, atomic writes) is the
+3. **Settings in a YAML file and in the database.** `<data>/instance/backup.yaml` (mode `0600`, atomic writes; the layout owns the path) is the
    source of truth, so a restore on an empty machine can start from it. The same settings are mirrored in
    DuckDB tables (`backup_targets`, `backup_runs`) so the panel can query them; the mirror is rebuilt from the
-   file and from `<data>/backup-history.jsonl` at start. A copy of the YAML travels inside every backup set.
+   file and from `<data>/instance/backup-history.jsonl` at start. (The instance has no index of its own; the mirror
+   lives in the default profile's index and is rebuilt on open, so the YAML and the history file stay the truth.) A copy of the YAML travels inside every backup set.
 4. **Secrets are references.** A value such as a password or an access key is written as `secret:<scheme>:<name>`
-   (`env:`, `file:` and a reserved `pm:` for the password manager). A `SecretResolver` port resolves it at
+   (`env:`, `file:` and `pm:`, which the Bitwarden CLI `bw` serves, Q2 = B). A `SecretResolver` port resolves it at
    the moment of use; the resolved value is never logged, stored in YAML, the database, events or a backup.
-   The password-manager adapter is chosen in Clarify Q2.
-5. **Restore, safely.** `restore` takes a backup id and a target, verifies the manifest and every checksum,
-   takes a **safety backup of the current state** to the local target, then **stages** the restore. The hub
+   The `bw` adapter runs the external CLI with an argument vector, a timeout and no secret in argv or logs.
+5. **Restore, safely, whole instance or one profile (Q8 = A).** `restore` takes a backup id, a target and a scope
+   (the whole instance, or one `user/profile`), verifies the manifest and every checksum, takes a **safety backup of
+   the current state** to the local target, then **stages** the restore. The hub
    applies a staged restore **before the index opens at the next start** (files replaced, index imported from
    the export or rebuilt), so the single-writer DuckDB is never swapped under a running hub. The panel and
    the CLI offer "restore and restart". A restore never starts without an explicit confirmation naming the
@@ -72,9 +80,10 @@ cluster), chosen and configured by the owner, with the credentials kept in a pas
    test connection), the settings form (secret fields take a reference, not a value), "Back up now", the
    history list with verify, and a restore dialog with a typed confirmation. No `innerHTML`, strict CSP kept
    as it is; new SSE event types are registered in `sse-worker.js` and `realtime.js`.
-8. **Where it runs.** Inside `agentinkd` (the only process that links DuckDB), as a new bounded context
-   `internal/backups` with one slice per use case, a `Target` port and three adapters
-   (`internal/backups/target/{local,sftp,s3}`), reusing `internal/platform`. Live external side-effects
+8. **Where it runs.** Inside `agentinkd` (the only process that links DuckDB; clients are thin and keep no DuckDB,
+   ADR 0071), as a new bounded context `internal/backups` with one slice per use case, a `Target` port and three
+   adapters (`internal/backups/target/{local,sftp,s3}`), reusing `internal/platform` (`layout`, `atomicfile`, the new
+   `secrets` and `ageseal` packages). The CLI and the web client only call the hub's API. Live external side-effects
    register through `bus.React` on a bounded worker, default off on a zero-value config (CLAUDE.md).
 9. **Kubernetes.** In the `agentink-web` cluster mode ([ADR 0046](../adr/0046-agentink-web-is-the-kubernetes-web-application.md)) the
    `local` target is a path on the pod's volume and S3 is the normal target; the settings file lives on the
@@ -87,6 +96,12 @@ cluster), chosen and configured by the owner, with the credentials kept in a pas
     read back from a backup. The CLI and the panel can show the schema (`agentink-cli db schema show`), check the live
     database against the DDL for drift (`db schema verify`) and **reset the index to a clean schema**
     (`db reset --yes`, staged and applied before the index opens, like a restore). Details: ADR 0050 decision 7.
+11. **Always encrypted (Q3 = C).** There is no unencrypted mode. Each part is sealed with `filippo.io/age` before it
+    leaves the machine, for every target including `local`, with a passphrase or an age key taken from a secret
+    reference. A missing or unresolvable key is a loud boot and validation error, never a silent plain set. The
+    manifest records the cipher and an owner-chosen **key id** (a label, not derived from the key), never the key.
+    The manifest itself is plain JSON with names and counts but no content; integrity of a set rests on the sha256
+    chain in the manifest, not on a signature (open question Q9).
 
 ## Constraints from ADR 0012 and ADR 0019
 Both ADRs govern the DuckDB index, so each of their rules either shapes this feature or is kept as it is.
@@ -122,7 +137,11 @@ deleting. ADR 0019 is not amended; its tables and the property graph are recreat
 One round. The recommended answer is first. The owner answers in the panel Inbox; unanswered questions use
 the recommended answer and the assumption is recorded in the Log.
 
+**Answered 2026-12-29** by the owner: Q1 = A, Q2 = B, Q3 = C, Q4 = A, Q5 = A, Q6 = A with `aws-sdk-go-v2` for S3
+instead of `minio-go`, Q7 = A, Q8 (new, after INK-66 and INK-69) = A. The marks below say which option stood.
+
 ### Q1. What does a backup contain?
+Answered 2026-12-29: A.
 - **A. The durable files, the settings copy and a Parquet export of the DuckDB index (recommended).** Truthful
   about ADR 0012 (the index can be rebuilt, the files cannot), small, and a restore can skip the rebuild.
 - B. Only a copy of `hub.duckdb`. Simple, but the file is thrown away at the next start and is tied to one
@@ -131,6 +150,7 @@ the recommended answer and the assumption is recorded in the Log.
   files; not recommended.
 
 ### Q2. Which password manager does the `pm:` reference use?
+Answered 2026-12-29: B, the Bitwarden CLI (`bw`), as an adapter now; `env:` and `file:` ship with it.
 - **A. Ship `env:` and `file:` now, reserve `pm:`, and choose the manager when the owner decides
   (recommended).** The port and the YAML shape are final; only an adapter is added later.
 - B. Bitwarden CLI (`bw`).
@@ -138,37 +158,60 @@ the recommended answer and the assumption is recorded in the Log.
 - D. `pass` (GPG) or KeePassXC.
 
 ### Q3. Encrypt the backup sets?
+Answered 2026-12-29: **C, always, for every target including local.** There is no unencrypted mode.
 - **A. Optional client-side encryption (age, a passphrase or key from the password manager), on by default for
   `sftp` and `s3`, off by default for `local` (recommended).**
 - B. Never; rely on the target's own protection and the transport.
 - C. Always, for every target, including local.
 
 ### Q4. When do backups run?
+Answered 2026-12-29: A.
 - **A. On demand, plus an optional schedule (off by default); retention defaults to the last 7 sets
   (recommended).**
 - B. On demand only.
 - C. A schedule that is on by default for the local target (daily).
 
 ### Q5. How is a restore applied?
+Answered 2026-12-29: A.
 - **A. Staged, applied before the index opens at the next start, with "restore and restart" in the panel and
   the CLI (recommended).**
 - B. Live swap while the hub runs (needs the index to stop and reopen; riskier with a single-writer DuckDB).
 
 ### Q6. Which libraries?
+Answered 2026-12-29: A, but **`aws-sdk-go-v2` for S3 instead of `minio-go`** (SFTP: `pkg/sftp` and `golang.org/x/crypto/ssh`; YAML: `gopkg.in/yaml.v3`; encryption: `filippo.io/age`).
 - **A. `pkg/sftp` with `golang.org/x/crypto/ssh` for SFTP, `minio-go` for S3, `gopkg.in/yaml.v3` for the file
   (recommended).** Each needs the licence entry in `ACKNOWLEDGMENTS.md` at implementation.
 - B. `aws-sdk-go-v2` for S3 instead of `minio-go` (bigger, official).
 
 ### Q7. How is the schema versioned?
+Answered 2026-12-29: A.
 - **A. A fingerprint (sha256 of the DDL) plus the column description, no version number and no migrations
   (recommended).** The index is disposable, so a set from another schema imports the tables whose columns match and
   the rest are rebuilt from the files.
 - B. An explicit integer `schema_version` in a table, bumped by hand, with migrations. More to maintain, and it
   contradicts ADR 0012's "drop and recreate".
 
+### Q8. What is the scope of one backup set in the instance, user, profile layout? (new after INK-66 and INK-69)
+Answered 2026-12-29: A.
+- **A. One set for the whole instance with a part per profile; a restore may restore the whole instance or one profile
+  (recommended).** One schedule, one retention, one manifest; per-profile isolation is kept inside the set and on restore.
+- B. One set per profile plus one for the instance. Simpler to restore one profile, but retention and schedule multiply
+  and the sets of one moment can drift apart.
+- C. One set per user. A middle way that matches no restore the owner asked for.
+
+### Q9. Is a signed manifest needed? (open)
+Sets are confidential (age) and checksummed (sha256 in the manifest), but anyone who can write to a target and knows the
+public recipient or the passphrase could forge a consistent set.
+- **A. No; the threat model is a lost disk and a leaked target, not a hostile writer of the target (recommended).**
+- B. Sign the manifest with an age identity or an ed25519 key held in the password manager.
+
+### Q10. Where do the index Parquet files live relative to age? (open)
+- **A. Encrypt every object, Parquet included, and decrypt into a temporary directory on restore (recommended).**
+- B. Use Parquet modular encryption. Less portable across readers; not recommended.
+
 ## Plan
 Test first, one slice at a time; every phase ends with `just gate`, and `just e2e` at the end of the last one.
-- [ ] **0. Documents.** This spec, ADR 0050 and 0051, `docs/architecture/backup.md`, rows in `docs/adr/README.md`.
+- [x] **0. Documents.** This spec, ADR 0050 and 0051, `docs/architecture/backup.md`, rows in `docs/adr/README.md`.
 - [ ] **1. Contracts.** `contracts/backups/{http,config,manifest,events}/v1` JSON schemas with valid and
   invalid examples; the YAML shape validated against the config schema (ADR 0008 style).
 - [ ] **2. Domain.** `internal/backups/domain`: pure `Decide*`/`Apply` for run and restore states, retention
@@ -178,16 +221,17 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
   the live database against `buildSchemaSQL()`; the API types in `internal/platform/api/types.go`. Tests: a clean file
   gets exactly the DDL; a dropped column or table is reported as drift; the fingerprint changes when a `ddl` changes.
 - [ ] **3. Settings and secrets.** The YAML store (atomic, `0600`, validation with loud boot errors), the
-  database mirror, `env:` and `file:` resolvers; a test that no resolved secret reaches a log, an event, the
+  database mirror, `env:`, `file:` and `pm:` (Bitwarden CLI `bw`) resolvers behind `internal/platform/secrets`; a test that no resolved secret reaches a log, an event, the
   YAML or the mirror.
 - [ ] **4. Local target and the backup run.** First a spike: does `EXPORT DATABASE` work with the DuckPGQ property
   graph, or is a per-table `COPY ... TO` Parquet needed (preferred); the answer is recorded in ADR 0050. Then the
   snapshotter (`CHECKPOINT` and the export under the
-  index mutex, the durable files copied with their checksums), the local adapter, the run slice, retention.
-- [ ] **5. Restore.** Verify, create the clean schema from the DDL, import the compatible tables, rebuild the rest,
+  index mutex, the durable files copied with their checksums), `internal/platform/ageseal` (always-on age encryption),
+  the local adapter, the run slice, retention.
+- [ ] **5. Restore** (whole instance or one profile; a restore of profile A never touches B). Verify, create the clean schema from the DDL, import the compatible tables, rebuild the rest,
   recreate the property graph, check row counts against the manifest, safety backup, staging, apply-before-index-open at start (amends the start
   path in `duckindex`), rollback on a failed apply; a crash test between staging and apply.
-- [ ] **6. SFTP and S3 adapters.** Conformance suite shared with the local adapter; SFTP against a test
+- [ ] **6. SFTP and S3 adapters** (`pkg/sftp`; S3 with `aws-sdk-go-v2`). Conformance suite shared with the local adapter; SFTP against a test
   server, S3 against a local S3-compatible server in the test; host key pinning and TLS verification tests.
 - [ ] **7. API, CLI and SSE.** The `/v1/backup/...` routes, `agentink-cli backup ...` and `agentink-cli db schema show|verify`, `db reset --yes`, hub events, the
   scheduler as a managed `lifecycleUnit`.
@@ -213,6 +257,9 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
 | Index parts | After a restore the property graph is recreated; on a host without DuckPGQ the CTE fallback answers the same queries; a failed export leaves the other parts in the set and the hub running |
 | Decision graph | `decision-graph.jsonl` and `business-reports.jsonl` are in every set with mode `0600` and the same content after a restore |
 | Corrupt `hub.duckdb` | Still rebuilt at start without a restore; a restore is not needed for it |
+| Encryption | No object of any set, on any target including local, is readable without the key: a set written with no key is refused; the manifest names the cipher and the key id and never the key; a wrong key fails verification, not silently |
+| Instance and profile scope | One set holds the instance part and a part per profile; restoring profile A leaves profile B and the instance part untouched (byte-identical); restoring the whole instance restores all |
+| `pm:` reference | `bw` runs with an argument vector and a timeout; the secret is in no argv, log, event, YAML or mirror; a missing `bw` is a clear error |
 | Offline tests | No test of this feature touches the network; the SFTP and S3 adapters are off on a zero-value config |
 | Secrets | No password, key or token appears in `backup.yaml`, the database mirror, events, logs, API responses or a set |
 | SFTP host key changes | The run fails with a clear error; no silent trust |
@@ -234,3 +281,8 @@ Test first, one slice at a time; every phase ends with `just gate`, and `just e2
   "Constraints from ADR 0012 and ADR 0019": the enrichments in `decision-graph.jsonl` are the costly durable data;
   the DuckPGQ property graph is recreated, not exported (phase 4 spike); the new routes sit behind
   `LocalLaunchGuard`; tests stay offline; `obsidianbackup` is a different feature and is kept.
+- 2026-12-29 — the owner answered the Clarify round: Q1 = A, Q2 = B (Bitwarden CLI adapter now), Q3 = C (always
+  encrypt, local included, no plain mode), Q4 = A, Q5 = A, Q6 = A with `aws-sdk-go-v2` instead of `minio-go`, Q7 = A,
+  and the new Q8 = A (one set per instance, a part per profile, restore of the instance or of one profile). Updated the
+  spec, ADR 0050 and 0051 and `backup.md` for the instance and profile layout (ADR 0070, 0072), encryption, `bw` and the
+  new dependencies; plan item 0 done. New open questions Q9 (signed manifest) and Q10 (where encryption sits).

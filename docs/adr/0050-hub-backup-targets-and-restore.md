@@ -1,6 +1,7 @@
 ---
 status: proposed
 date: 2026-12-24
+amended: 2026-12-29
 ---
 
 # 0050 — Hub backup sets, three targets (local, SFTP, S3) and a restore applied before the index opens
@@ -19,23 +20,39 @@ client, with copies on the local disk, on a NAS over SFTP and on an S3 cluster. 
 `hub.duckdb` would be deleted at the next start and is tied to one DuckDB version, and DuckDB allows one writer
 process, which is `agentinkd` (`agentink-cli` links no DuckDB; ADR 0012's arch test).
 
+## Amendment 2026-12-29 (owner's answers to the INK-52 Clarify round; ADR 0070 and 0072)
+The hub is now an instance with users and profiles: `<data>/instance/...` and `<data>/users/<user>/profiles/<profile>/...`,
+one `index.duckdb` per profile (`internal/platform/layout` is the only builder of those paths). The owner decided: Q1 = A,
+Q2 = B (Bitwarden CLI), **Q3 = C (always encrypt, every target, no plain mode)**, Q4 = A, Q5 = A, **Q6 = A with
+`aws-sdk-go-v2` for S3**, Q7 = A, **Q8 = A (one set per instance, a part per profile, restore of the instance or of one
+profile)**. Decisions 1, 3, 5 and 6 below are written in their amended form; the original text is kept where it still holds.
+
 ## Decision
-1. **A backup set** is a directory with a `manifest.json` and three kinds of parts: the durable files of
-   `<data>` (copied atomically, each with sha256 and size), a copy of `backup.yaml` (ADR 0051, secret
-   references only), and a **Parquet export of the DuckDB base tables** made with `CHECKPOINT` and a per-table `COPY ... TO` (or
+1. **A backup set** is one set per **instance**: a directory of objects with a `manifest.json` written last (it is the commit
+   marker; a set without one is incomplete, ignored by `List` and removed by cleanup, on every target). It has an
+   **instance part** (`instance/...`: users, devices, machines, tokens as hashes, instance events, vaults, settings; the
+   files are swept from `instance/` minus an exclusion list of locks, journals and partial files, so a new file is
+   protected without editing a list) and a **profile part** per profile under `users/<user>/profiles/<profile>/` (the
+   profile's files swept the same way, minus `index.duckdb` and its WAL; its `schema.sql`; and a **Parquet export of the
+   profile's DuckDB base tables**). A copy of `backup.yaml` (ADR 0051, secret references only) is in the instance part.
+   The export is made with `CHECKPOINT` and a per-table `COPY ... TO` (or
    `EXPORT DATABASE`, if the phase 4 spike shows it copes with the DuckPGQ property graph) under the index's
    mutex. The property graph is never exported; the existing open path recreates it (ADR 0019). Parquet keeps a set
-   readable across DuckDB versions. A failed export leaves the set without that part and the hub running. The manifest
-   records the set id, time, hub version, DuckDB version, parts and checksums. A set is written to a temporary
-   name and renamed when complete, on every target.
+   readable across DuckDB versions. A failed export leaves the set without that part (the profile's entry says `index: failed`) and the hub running.
+   Every object is **age-encrypted** (decision 5); the manifest stores the sha256 of the stored (encrypted) bytes, so a
+   part is verified before it is decrypted, and the sha256 of the plain bytes, so a decryption is verified too. The manifest
+   records the set id, time, hub version, DuckDB version, parts and checksums. Each object is written to a temporary name and renamed, and the manifest goes last.
 2. **Targets.** A `Target` port (`Put`, `Get`, `List`, `Delete`, `Stat`, `Check`) with three adapters:
    `local` (a directory, default `<data>/backups`, the default and enabled out of the box), `sftp` (host, port,
    user, remote directory, key or password, **pinned host key**) and `s3` (endpoint, region, bucket, prefix,
    path-style flag, access key, secret key, TLS verified). The owner may enable any subset of the three;
    a run writes to every enabled target and records each result separately, so one failure does not fail
    the others. Retention (last N sets, optionally D days) is per target.
-3. **Restore** verifies the manifest and every checksum, takes a **safety backup** of the current state to the
-   local target, and **stages** the restore under `<data>/restore-pending/`. At the next start, **before the
+3. **Restore**, of the whole instance or of **one profile**, verifies the manifest and every checksum of the parts it
+   needs, takes a **safety backup** of the current state to the local target, and **stages** the restore under
+   `<data>/restore-pending/` (outside `instance/` and the profile directories, which the apply replaces). A restore of
+   profile A reads and writes only A's objects and directory; B and the instance part are untouched (a test compares
+   bytes). At the next start, **before the
    index opens**, the hub applies the staged restore: the durable files are replaced, then the index is built
    from the Parquet export (or rebuilt from the files if the export is missing or the DuckDB version cannot read
    it). The start path in `duckindex` learns one rule: a staged export is imported once instead of the index
@@ -46,11 +63,19 @@ process, which is `agentinkd` (`agentink-cli` links no DuckDB; ADR 0012's arch t
    `RestoreStaged`). A bounded context `internal/backups` with one slice per use case; the targets register
    their live side-effects through `bus.React` on a bounded async worker, default off on a zero-value
    `config.Config{}` (CLAUDE.md).
-5. **Optional encryption** of the parts before they leave the machine is decided in INK-52 Q3; the default
-   recommended there is on for `sftp` and `s3`. It adds one dependency (`filippo.io/age`) only if accepted.
-6. **Dependencies,** each needing its own licence entry in `ACKNOWLEDGMENTS.md` when implemented: `github.com/pkg/sftp`
-   with `golang.org/x/crypto/ssh` (SFTP), `github.com/minio/minio-go/v7` (S3; the S3-compatible API of a cluster),
-   `gopkg.in/yaml.v3` (ADR 0051). The choice between `minio-go` and `aws-sdk-go-v2` is INK-52 Q6.
+5. **Encryption is always on (Q3 = C).** Every object is sealed with `filippo.io/age` before it leaves the machine, for
+   every target including `local`; there is no unencrypted mode. The key is an age passphrase or an age X25519 identity
+   named by a secret reference (ADR 0051), resolved at the moment of use. A missing or unresolvable key is a loud
+   validation and boot error. The manifest records `cipher: age` and the owner-chosen `key_id` (a label, never derived
+   from the key). `internal/platform/ageseal` is the only package that touches `age`. Limit: the manifest is plain
+   JSON (names, sizes, counts, no content) and a set is authenticated only by the sha256 chain, not signed (Q9).
+6. **Dependencies,** each with a licence entry in `ACKNOWLEDGMENTS.md` before it enters `go.mod`:
+   `gopkg.in/yaml.v3` (MIT and Apache-2.0; settings, ADR 0051) and `filippo.io/age` (BSD-3-Clause; encryption) arrive with
+   slices 3 and 4; `github.com/pkg/sftp` (BSD-2-Clause) with `golang.org/x/crypto/ssh` (BSD-3-Clause) for SFTP, and
+   **`github.com/aws/aws-sdk-go-v2`** (Apache-2.0; `config`, `credentials`, `service/s3`, `feature/s3/manager` only) for S3,
+   arrive with slice 6 (owner's Q6: the official SDK instead of `minio-go`; it speaks to any S3-compatible endpoint with
+   a custom endpoint resolver and path-style addressing). The Bitwarden CLI `bw` is an external program run by an
+   adapter, not a Go dependency.
 7. **A clean schema is always the code's DDL.** `buildSchemaSQL()` (`internal/platform/duckindex/schema.go`, 16 tables,
    no version number) stays the only definition of the schema. `duckindex` gains `SchemaInfo()`: a **fingerprint**
    (sha256 of the DDL), the tables with their columns and types, and row counts. The manifest records the
@@ -87,7 +112,10 @@ process, which is `agentinkd` (`agentink-cli` links no DuckDB; ADR 0012's arch t
   index stays.
 - New outbound network use from `agentinkd` (SFTP, S3) enters `docs/architecture/security.md`; host keys are
   pinned and TLS is verified, with no "skip verify" switch.
-- Three new dependencies, and a fourth if encryption is accepted; each gets a licence entry.
+- Five new direct dependencies in total (`yaml.v3`, `age`, `pkg/sftp` with `x/crypto/ssh`, `aws-sdk-go-v2`); the AWS SDK is
+  the largest by far, which the owner accepted; each gets a licence entry before it is added.
+- A lost key means a lost set: with encryption always on, the owner must keep the passphrase or identity (in `bw`);
+  the panel says so next to the key id.
 - ADR 0019 is not amended, but its property graph and its tables are recreated after a restore, and its offline
   rule holds: tests of the SFTP and S3 adapters use servers the test starts, and remote targets are off on a
   zero-value config. The new mutating routes sit behind `LocalLaunchGuard` on TCP (ADR 0012, ADR 0019).

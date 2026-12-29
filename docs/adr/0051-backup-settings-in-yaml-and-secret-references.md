@@ -1,6 +1,7 @@
 ---
 status: proposed
 date: 2026-12-24
+amended: 2026-12-29
 ---
 
 # 0051 — Backup settings live in a YAML file, mirrored in the database, and hold secret references only
@@ -15,23 +16,30 @@ settings include credentials (an SFTP password or key, S3 access and secret keys
 and `docs/architecture/security.md` and ADR 0014 forbid secrets in `events.jsonl`, in logs and in HTTP
 responses.
 
+## Amendment 2026-12-29
+The owner chose Q2 = B (the Bitwarden CLI `bw` serves `pm:` now), Q3 = C (encryption always on, so the `encryption:` block
+holds a key reference and a key id and has no `enabled` switch) and Q6 (`gopkg.in/yaml.v3`, kept). The file lives in the
+instance directory of the new layout: `<data>/instance/backup.yaml`, with `backup-history.jsonl` beside it, both built by
+`internal/platform/layout`.
+
 ## Decision
-1. **`<data>/backup.yaml` is the source of truth.** Mode `0600`, written atomically (`internal/platform/atomicfile`),
+1. **`<data>/instance/backup.yaml` is the source of truth.** Mode `0600`, written atomically (`internal/platform/atomicfile`),
    validated at boot by an explicit `Validate()` with loud errors, never a `panic`, and against a JSON Schema in
    `contracts/backups/config/v1` (ADR 0008). Its path can be overridden by a flag or `AGENTINK_BACKUP_CONFIG`
    (resolution in `internal/platform/config/`). Shape: a `targets:` map with the keys `local`, `sftp` and `s3`, each
-   with `enabled`, its own settings and its `retention`; a `schedule:`; an `encryption:` block.
+   with `enabled`, its own settings and its `retention`; a `schedule:`; an `encryption:` block (`key: secret:...`, `key_id: <label>`; both required, no `enabled`).
 2. **Secrets are references, never values.** A credential is written as `secret:<scheme>:<name>`:
    `secret:env:BACKUP_S3_KEY`, `secret:file:/run/secrets/s3-key` (a `0600` file), and the reserved
    `secret:pm:<item>/<field>` for the password manager. A `SecretResolver` port in `internal/platform/secrets`
    resolves a reference at the moment of use and returns a value that is zeroed after use and has no `String()`;
    the resolved value never reaches the YAML, the database, `events.jsonl`, a log line, an API response or a
    backup set. API responses and the panel show `has_value` and the reference, never the value.
-3. **The password-manager adapter is an adapter, not a decision of this ADR.** The port, the `pm:` scheme and the
-   YAML shape are fixed here; which manager (Bitwarden CLI, 1Password CLI, `pass`, KeePassXC) is INK-52 Q2, and the
-   recommended first release ships only `env:` and `file:`. A manager adapter runs its CLI with an argument
-   vector (never a shell), a timeout, and an environment without the hub's other secrets (INK-20's subprocess
-   isolation rules apply).
+3. **The `pm:` adapter is the Bitwarden CLI (Q2 = B).** `secret:pm:<item>/<field>` runs `bw get <field> <item>` (field `password`,
+   `username`, `notes`, or a custom field through `bw get item` and a JSON read) with an argument vector (never a shell), a
+   timeout, no secret in argv (the item name is not a secret; a `BW_SESSION` comes from the hub's environment or a `file:`
+   reference and travels in the child's environment only, never in argv or logs), and the output read from stdout and zeroed
+   after use. The port in `internal/platform/secrets` stays manager-neutral, so 1Password, `pass` or KeePassXC can be added
+   as adapters. A missing `bw` or a locked vault is a clear validation error, not a hang.
 4. **A mirror in the database.** The tables `backup_targets` and `backup_runs` in `hub.duckdb` hold the settings
    (references only) and the run history for the panel's queries. They are **derived**: at start they are rebuilt
    from `backup.yaml` and `<data>/backup-history.jsonl` (append-only, one line per run), exactly like the rest of
@@ -42,7 +50,8 @@ responses.
 6. **Edits go through one writer.** The panel and `agentink-cli backup config set` call the hub, which validates,
    writes the file and updates the mirror; hand-edits of the file are re-validated on the next start and on a
    `backup config validate`. A change that enables a remote target runs the target's `Check` before it is saved.
-7. **YAML library.** `gopkg.in/yaml.v3`, decoded with unknown fields rejected, with a licence entry at implementation.
+7. **YAML library.** `gopkg.in/yaml.v3` (MIT and Apache-2.0), decoded with unknown fields rejected; its licence entry is added to
+   `ACKNOWLEDGMENTS.md` before it enters `go.mod`.
    The sandbox manager's catalog (INK-50, phase 5) needs YAML too and should share the one dependency.
 
 ## Alternatives
