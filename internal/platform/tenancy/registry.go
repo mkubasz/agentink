@@ -40,6 +40,8 @@ type Registry[T io.Closer] struct {
 	now     func() time.Time
 	mu      sync.Mutex
 	entries map[Scope]*entry[T]
+	closing map[Scope]chan struct{} // runtimes CloseIdle is closing: a new open of the scope waits for them
+	busy    func(T) bool
 	closed  bool
 }
 
@@ -50,12 +52,23 @@ func NewRegistry[T io.Closer](open Opener[T], opts ...RegistryOption) *Registry[
 		opt(&cfg)
 	}
 
-	return &Registry[T]{open: open, now: cfg.now, entries: map[Scope]*entry[T]{}}
+	return &Registry[T]{open: open, now: cfg.now, entries: map[Scope]*entry[T]{}, closing: map[Scope]chan struct{}{}}
+}
+
+// SetBusy tells CloseIdle what a runtime does besides being acquired: a runtime for which
+// fn reports true (a running mission, say) is never closed as idle. Call it before the
+// registry is shared.
+func (r *Registry[T]) SetBusy(fn func(T) bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.busy = fn
 }
 
 // Acquire returns the runtime of scope, opening it if needed, and a release
 // function the caller must call when done. Concurrent callers for one scope
-// share one open; a failed open is not cached.
+// share one open; a failed open is not cached. A runtime that CloseIdle is closing is
+// reopened only once its close has finished, so two instances never hold one profile.
 func (r *Registry[T]) Acquire(ctx context.Context, scope Scope) (T, func(), error) {
 	var zero T
 
@@ -65,10 +78,27 @@ func (r *Registry[T]) Acquire(ctx context.Context, scope Scope) (T, func(), erro
 
 	r.mu.Lock()
 
-	if r.closed {
+	for {
+		if r.closed {
+			r.mu.Unlock()
+
+			return zero, nil, ErrRegistryClosed
+		}
+
+		wait, closing := r.closing[scope]
+		if !closing {
+			break
+		}
+
 		r.mu.Unlock()
 
-		return zero, nil, ErrRegistryClosed
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return zero, nil, ctx.Err()
+		}
+
+		r.mu.Lock()
 	}
 
 	e, found := r.entries[scope]
@@ -126,11 +156,17 @@ func (r *Registry[T]) drop(scope Scope, e *entry[T]) {
 }
 
 // CloseIdle closes runtimes nobody has used for at least maxIdle and returns how
-// many it closed, with the joined close errors. They reopen on next use.
+// many it closed, with the joined close errors. They reopen on next use, after the close.
 func (r *Registry[T]) CloseIdle(maxIdle time.Duration) (int, error) {
+	type victim struct {
+		scope   Scope
+		runtime T
+		done    chan struct{}
+	}
+
 	r.mu.Lock()
 
-	var victims []T
+	var victims []victim
 
 	for scope, e := range r.entries {
 		select {
@@ -139,11 +175,19 @@ func (r *Registry[T]) CloseIdle(maxIdle time.Duration) (int, error) {
 			continue
 		}
 
-		if e.err == nil && e.users == 0 && r.now().Sub(e.lastUsed) >= maxIdle {
-			victims = append(victims, e.runtime)
-
-			delete(r.entries, scope)
+		if e.err != nil || e.users != 0 || r.now().Sub(e.lastUsed) < maxIdle {
+			continue
 		}
+
+		if r.busy != nil && r.busy(e.runtime) {
+			continue
+		}
+
+		v := victim{scope: scope, runtime: e.runtime, done: make(chan struct{})}
+		r.closing[scope] = v.done
+		victims = append(victims, v)
+
+		delete(r.entries, scope)
 	}
 
 	r.mu.Unlock()
@@ -151,7 +195,13 @@ func (r *Registry[T]) CloseIdle(maxIdle time.Duration) (int, error) {
 	var errs []error
 
 	for _, v := range victims {
-		errs = append(errs, v.Close())
+		errs = append(errs, v.runtime.Close())
+
+		r.mu.Lock()
+		delete(r.closing, v.scope)
+		r.mu.Unlock()
+
+		close(v.done)
 	}
 
 	return len(victims), errors.Join(errs...)
@@ -181,12 +231,22 @@ func (r *Registry[T]) Close() error {
 	}
 
 	r.entries = map[Scope]*entry[T]{}
+
+	pending := make([]chan struct{}, 0, len(r.closing))
+	for _, done := range r.closing {
+		pending = append(pending, done)
+	}
+
 	r.mu.Unlock()
 
 	var errs []error
 
 	for _, v := range all {
 		errs = append(errs, v.Close())
+	}
+
+	for _, done := range pending { // an idle close in flight finishes before Close returns
+		<-done
 	}
 
 	return errors.Join(errs...)

@@ -225,3 +225,152 @@ func TestRegistry_ACallerThatGivesUpWhileTheRuntimeOpensDoesNotRace(t *testing.T
 
 	release()
 }
+
+// slowRuntime stands for a runtime that holds one exclusive resource (a DuckDB file): opening a
+// second while the first is not closed is the failure CloseIdle must prevent.
+type slowRuntime struct {
+	held   *atomic.Int32
+	closed atomic.Bool
+}
+
+func (s *slowRuntime) Close() error {
+	time.Sleep(2 * time.Millisecond)
+	s.closed.Store(true)
+	s.held.Add(-1)
+
+	return nil
+}
+
+func TestRegistry_AcquireDuringIdleCloseNeverHoldsTwoRuntimes(t *testing.T) {
+	t.Parallel()
+
+	var held, doubled atomic.Int32
+
+	reg := tenancy.NewRegistry(func(context.Context, tenancy.Scope) (*slowRuntime, error) {
+		if held.Add(1) > 1 {
+			doubled.Add(1)
+		}
+
+		return &slowRuntime{held: &held}, nil
+	})
+
+	scope := tenancy.DefaultScope()
+	stop := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	for range 8 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				rt, release, err := reg.Acquire(t.Context(), scope)
+				if err != nil {
+					t.Errorf("acquire: %v", err)
+
+					return
+				}
+
+				if rt.closed.Load() {
+					t.Error("a closed runtime was handed out")
+				}
+
+				release()
+			}
+		})
+	}
+
+	for range 200 {
+		if _, err := reg.CloseIdle(0); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(100 * time.Microsecond)
+	}
+
+	close(stop)
+	wg.Wait()
+
+	if doubled.Load() != 0 {
+		t.Fatalf("%d times a second runtime was opened before the first was closed", doubled.Load())
+	}
+
+	if err := reg.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if held.Load() != 0 {
+		t.Fatalf("%d runtimes still open after Close", held.Load())
+	}
+}
+
+func TestRegistry_BusyRuntimeIsNeverClosedAsIdle(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	reg := newRegistry(&opens, time.Now)
+
+	var busy atomic.Bool
+
+	reg.SetBusy(func(*fakeRuntime) bool { return busy.Load() })
+
+	rt, release, err := reg.Acquire(t.Context(), tenancy.DefaultScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	release()
+	busy.Store(true)
+
+	if n, _ := reg.CloseIdle(0); n != 0 || rt.closed.Load() != 0 {
+		t.Fatalf("a busy runtime was closed: n=%d closed=%d", n, rt.closed.Load())
+	}
+
+	busy.Store(false)
+
+	if n, _ := reg.CloseIdle(0); n != 1 || rt.closed.Load() != 1 {
+		t.Fatalf("an idle runtime was not closed: n=%d closed=%d", n, rt.closed.Load())
+	}
+}
+
+func TestRegistry_CloseWaitsForAnIdleCloseInFlight(t *testing.T) {
+	t.Parallel()
+
+	var held atomic.Int32
+
+	reg := tenancy.NewRegistry(func(context.Context, tenancy.Scope) (*slowRuntime, error) {
+		held.Add(1)
+
+		return &slowRuntime{held: &held}, nil
+	})
+
+	_, release, err := reg.Acquire(t.Context(), tenancy.DefaultScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	release()
+
+	done := make(chan struct{})
+
+	go func() {
+		_, _ = reg.CloseIdle(0)
+
+		close(done)
+	}()
+
+	if err := reg.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	<-done
+
+	if held.Load() != 0 {
+		t.Fatalf("%d runtimes still open", held.Load())
+	}
+}
