@@ -1,12 +1,15 @@
-package duckindex_test
+package indexbackup_test
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
+	"github.com/mkubasz/agentink/internal/platform/duckindex/indexbackup"
 )
 
 func openClean(t *testing.T) (*duckindex.Index, string) {
@@ -30,7 +33,7 @@ func TestSchemaInfo_CleanFileHasExactlyTheDDL(t *testing.T) {
 	ctx := context.Background()
 	idx, _ := openClean(t)
 
-	info, err := idx.SchemaInfo(ctx)
+	info, err := indexbackup.Info(ctx, idx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,11 +49,11 @@ func TestSchemaInfo_CleanFileHasExactlyTheDDL(t *testing.T) {
 		}
 	}
 
-	if info.Fingerprint != duckindex.SchemaFingerprint() || len(info.Fingerprint) != 64 {
+	if info.Fingerprint != indexbackup.SchemaFingerprint() || len(info.Fingerprint) != 64 {
 		t.Fatalf("fingerprint %q", info.Fingerprint)
 	}
 
-	v, err := idx.VerifySchema(ctx)
+	v, err := indexbackup.Verify(ctx, idx)
 	if err != nil || !v.Clean || len(v.Problems) != 0 {
 		t.Fatalf("a clean file must verify clean: %+v %v", v, err)
 	}
@@ -75,12 +78,12 @@ func TestVerifySchema_ReportsDriftByName(t *testing.T) {
 		"DROP TABLE plan_items",
 		"ALTER TABLE specs ADD COLUMN surprise TEXT",
 	} {
-		if err := duckindex.ExecForTest(ctx, idx, stmt); err != nil {
+		if err := exec(ctx, idx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
 
-	v, err := idx.VerifySchema(ctx)
+	v, err := indexbackup.Verify(ctx, idx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +103,7 @@ func TestVerifySchema_ReportsDriftByName(t *testing.T) {
 		t.Fatal("a drifted index reported clean")
 	}
 
-	info, err := idx.SchemaInfo(ctx)
+	info, err := indexbackup.Info(ctx, idx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,15 +115,55 @@ func TestVerifySchema_ReportsDriftByName(t *testing.T) {
 	}
 }
 
-func TestSchemaFingerprint_ChangesWhenADDLDoes(t *testing.T) {
+func TestSchemaFingerprint_IsStableAndHexSha256(t *testing.T) {
 	t.Parallel()
 
-	if a, b := duckindex.SchemaFingerprint(), duckindex.FingerprintWithExtraColumn(); a == b {
-		t.Fatal("the fingerprint did not change when a column was added to a ddl")
+	first := indexbackup.SchemaFingerprint()
+	if second := indexbackup.SchemaFingerprint(); first != second || len(first) != 64 {
+		t.Fatalf("%q", first)
 	}
 
-	first := duckindex.SchemaFingerprint()
-	if second := duckindex.SchemaFingerprint(); first != second {
-		t.Fatal("the fingerprint is not stable")
+	if indexbackup.FingerprintOf(duckindex.SchemaSQL()+"\n-- one more column") == first {
+		t.Fatal("the fingerprint did not change when the DDL did")
+	}
+}
+
+func exec(ctx context.Context, idx *duckindex.Index, query string) error {
+	return idx.WithDB(ctx, func(ctx context.Context, db *sql.DB) error {
+		_, err := db.ExecContext(ctx, query)
+
+		return err
+	})
+}
+
+func TestBackupMirror_ReplaceAndRead(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	idx, _ := openClean(t)
+
+	targets := []api.BackupTargetRow{{Kind: "local", Enabled: true, KeepSets: 7, SettingsJSON: `{"path":"/b"}`}, {Kind: "s3", KeepSets: 30, SettingsJSON: `{"access_key":"secret:env:K"}`}}
+	runs := []api.BackupRunRow{
+		{RunID: "r1", SetID: "s1", StartedAt: "2026-12-29T10:00:00Z", FinishedAt: "2026-12-29T10:01:00Z", OK: true, ResultsJSON: "[]"},
+		{RunID: "r2", SetID: "s2", StartedAt: "2026-12-30T10:00:00Z", Error: "boom", ResultsJSON: "[]"},
+	}
+
+	for range 2 { // replacing twice must not duplicate rows
+		if err := indexbackup.ReplaceMirror(ctx, idx, targets, runs); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gotT, gotR, err := indexbackup.ReadMirror(ctx, idx)
+	if err != nil || len(gotT) != 2 || len(gotR) != 2 || gotR[0].RunID != "r2" || gotT[1].KeepSets != 30 {
+		t.Fatalf("%+v %+v %v", gotT, gotR, err)
+	}
+
+	if err := indexbackup.ReplaceMirror(ctx, idx, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if gotT, gotR, _ = indexbackup.ReadMirror(ctx, idx); len(gotT) != 0 || len(gotR) != 0 {
+		t.Fatal("the mirror was not emptied")
 	}
 }

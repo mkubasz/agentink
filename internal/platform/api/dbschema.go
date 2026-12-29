@@ -35,3 +35,23 @@ type DBSchemaVerify struct {
 	Clean       bool             `json:"clean"`
 	Problems    []DBDriftProblem `json:"problems,omitempty"`
 }
+
+// BackupTargetRow mirrors one target of instance/backup.yaml in the index (references only).
+type BackupTargetRow struct {
+	Kind         string `json:"kind"`
+	Enabled      bool   `json:"enabled"`
+	KeepSets     int    `json:"keep_sets"`
+	KeepDays     int    `json:"keep_days"`
+	SettingsJSON string `json:"settings_json"`
+}
+
+// BackupRunRow mirrors one line of instance/backup-history.jsonl in the index.
+type BackupRunRow struct {
+	RunID       string `json:"run_id"`
+	SetID       string `json:"set_id"`
+	StartedAt   string `json:"started_at"`
+	FinishedAt  string `json:"finished_at"`
+	OK          bool   `json:"ok"`
+	Error       string `json:"error,omitempty"`
+	ResultsJSON string `json:"results_json"`
+}

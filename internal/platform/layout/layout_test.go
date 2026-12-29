@@ -301,3 +301,20 @@ func TestProfile_RecordRoundTripAndMissing(t *testing.T) {
 		t.Fatalf("record fields = %+v", want)
 	}
 }
+
+func TestBackupPathsLiveBesideInstanceAndUsers(t *testing.T) {
+	t.Parallel()
+
+	data := "/data"
+	in := layout.NewInstance(data)
+
+	if in.BackupSettings() != "/data/instance/backup.yaml" || in.BackupHistory() != "/data/instance/backup-history.jsonl" {
+		t.Fatalf("settings %s history %s", in.BackupSettings(), in.BackupHistory())
+	}
+
+	for _, dir := range []string{layout.BackupsDir(data), layout.BackupStageDir(data), layout.RestorePendingDir(data)} {
+		if strings.HasPrefix(dir, in.Dir()) || strings.HasPrefix(dir, "/data/users") {
+			t.Errorf("%s is inside what a backup sweeps", dir)
+		}
+	}
+}

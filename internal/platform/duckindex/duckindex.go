@@ -248,3 +248,17 @@ func nonNilSlice(in []string) []string {
 
 	return in
 }
+
+// WithDB runs fn with the index's handle while holding the index's mutex, so nothing else uses the
+// single-writer connection meanwhile. It is the hook for the packages that read or export the
+// index (internal/platform/duckindex/indexbackup); fn must not keep the handle.
+func (idx *Index) WithDB(ctx context.Context, fn func(ctx context.Context, db *sql.DB) error) error {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+
+	if idx.closed {
+		return ErrClosed
+	}
+
+	return fn(ctx, idx.db)
+}
