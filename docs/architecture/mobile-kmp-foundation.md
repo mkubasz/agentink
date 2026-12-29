@@ -1,7 +1,7 @@
 # Mobile KMP, Android, and iOS Foundation
 
 - **Decision records:** [ADR 0043](../adr/0043-kmp-android-ios-client-foundation.md) (amends [ADR 0002](../adr/0002-monorepo-layout.md), clarifies [ADR 0011](../adr/0011-standalone-hub-with-unbrainrot-integration-boundaries.md)), [ADR 0044](../adr/0044-tablet-only-adaptive-navigation-shell.md) (tablet-only `>= 7"` Android adaptive navigation shell)
-- **Specs:** [INK-49](../specs/INK-49-kmp-android-ios-client-foundation.md), [INK-50](../specs/INK-50-tablet-navigation-menu-and-shell-draft.md)
+- **Specs:** [INK-49](../specs/archive/INK-49-kmp-android-ios-client-foundation.md), [INK-50](../specs/INK-50-tablet-navigation-menu-and-shell-draft.md)
 
 ## Overview
 

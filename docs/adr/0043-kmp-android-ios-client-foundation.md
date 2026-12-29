@@ -1,8 +1,8 @@
 # 0043 — Kotlin Multiplatform, Android, and iOS client foundation under `mobile/`
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-29, on the KMP, Android and SwiftPM tests; the iPad app has not been built yet)
 - **Date:** 2026-12-24
-- **Spec:** [INK-49](../specs/INK-49-kmp-android-ios-client-foundation.md) · **Decision points:** D1–D4 (owner, 2026-12-24)
+- **Spec:** [INK-49](../specs/archive/INK-49-kmp-android-ios-client-foundation.md) · **Decision points:** D1–D4 (owner, 2026-12-24)
 - **Amends:** [ADR 0002](0002-monorepo-layout.md) (adds top-level `mobile/`) · **Clarifies:** [ADR 0011](0011-standalone-hub-with-unbrainrot-integration-boundaries.md) (standalone AgentInk mobile clients with zero build coupling to `unbrainrot-app`)
 
 ## Context
@@ -91,7 +91,8 @@ the legacy split and shims.
 - Android, KMP macOS/native, and SwiftPM unit tests run locally even on macOS hosts with only
   Command Line Tools (using Android Studio JBR 25 + `mobile/xcode-stand-in.sh`).
 - Full iPad simulator builds (`xcodegen` + `xcodebuild`) require a macOS host with Xcode.app and
-  XcodeGen installed.
+  XcodeGen installed. None has run so far: the owner set the iPad aside at the close of INK-49, and
+  INK-51 holds the check (`just mobile-ios-build`). `swift test` proves the Swift package, not the app.
 - AgentInk remains completely independent of `unbrainrot-app` (ADR 0011): zero shared build
   artifacts or code imports; mobile clients speak exclusively to `inkd`'s documented HTTP API.
 - Third-party Gradle/Android/KMP dependencies are recorded in `ACKNOWLEDGMENTS.md`.

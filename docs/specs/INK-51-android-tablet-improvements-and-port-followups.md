@@ -18,7 +18,7 @@ tags: [spec/INK-51, step/backlog, branch/main, status/todo, area/mobile, area/an
 ## Summary
 Track concrete Android tablet (`>= 7"` / `sw600dp+`) engineering, UX, security, and
 e-ink polish improvements identified while porting the KMP/Android foundation
-([INK-49](INK-49-kmp-android-ios-client-foundation.md), [ADR 0043](../adr/0043-kmp-android-ios-client-foundation.md))
+([INK-49](archive/INK-49-kmp-android-ios-client-foundation.md), [ADR 0043](../adr/0043-kmp-android-ios-client-foundation.md))
 and building the initial tablet shell showcase
 ([INK-50](INK-50-tablet-navigation-menu-and-shell-draft.md), [ADR 0044](../adr/0044-tablet-only-adaptive-navigation-shell.md))
 from `unbrainrot-app` into AgentInk.
@@ -53,10 +53,11 @@ prevents drift and lets the owner prioritize or split them cleanly into implemen
 ### 4. Build, Testing & iPad Parity Follow-ups
 - **Android Lint & Gradle 10 readiness:** add `:androidApp:lintDebug` and `:ui:components:lintDebug` to `just mobile-android-test`, and resolve remaining Gradle deprecation warnings (`--warning-mode all`).
 - **Visual regression tests:** add deterministic Robolectric screenshot / bounds checks for 7" (`600×960dp`), 10" (`960×640dp`), and 13" (`1280×800dp`) in Light, Night, and E-Ink Monochrome modes.
-- **iPad SwiftUI parity (`mobile/iosApp/`):** port the `INK-50` 10-destination adaptive tablet shell to `mobile/iosApp/Packages/AgentInk/Sources/UIComponents/` and verify `G5` (`just mobile-ios-build`) on an Xcode host.
+- **iPad SwiftUI parity (`mobile/iosApp/`), set aside by the owner on 2026-12-29:** port the `INK-50` 10-destination adaptive tablet shell to `mobile/iosApp/Packages/AgentInk/Sources/UIComponents/` and verify INK-49's `G5` (`just mobile-ios-build`, never run) on a Mac with Xcode and XcodeGen.
 
 ## Plan
 *(To be prioritized and split by the owner before moving to `architect`.)*
 
 ## Log
 - 2026-12-24 — spec opened in Backlog to track Android tablet improvements and `unbrainrot-app` port follow-ups after INK-49 and INK-50
+- 2026-12-29 11:35 — from INK-49: G5, the iPad build (`just mobile-ios-build`), never run; owner: "bez instalacji, na razie ipad omijamy"

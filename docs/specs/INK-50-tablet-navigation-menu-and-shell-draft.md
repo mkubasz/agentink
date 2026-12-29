@@ -28,7 +28,7 @@ Architecture: updates [`mobile-kmp-foundation.md`](../architecture/mobile-kmp-fo
 Decision: [ADR 0044](../adr/0044-tablet-only-adaptive-navigation-shell.md) (`proposed`).
 
 ## Why
-[INK-49](INK-49-kmp-android-ios-client-foundation.md) established the KMP, Android, and iPad
+[INK-49](archive/INK-49-kmp-android-ios-client-foundation.md) established the KMP, Android, and iPad
 build foundation, but `MainActivity` and `RootView` currently render only a single static
 `HubStatusCard`. Before wiring live `inkd` feature slices (Inbox, Quest Board, Missions,
 Village, Settings), we need a coherent, ergonomic tablet navigation shell and interactive UI
