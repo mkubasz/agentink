@@ -83,7 +83,7 @@ func TestApp_ConfirmationFromAnotherSourceReachesAConnectedDevice(t *testing.T) 
 	ev := exchange(t, c, "")
 	data, _ := ev["data"].(map[string]any)
 
-	if ev["type"] != "event" || ev["name"] != "answer_recorded" || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "secret") {
+	if ev["type"] != "event" || ev["name"] != evAnswerRecorded || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "secret") {
 		t.Fatalf("event = %v", ev)
 	}
 
@@ -108,13 +108,13 @@ func TestApp_AnAnswerThroughTheChannelMakesExactlyOneEvent(t *testing.T) {
 	_ = exchange(t, c, helloMsg)
 
 	cmd := fmt.Sprintf(`{"type":"command","id":"c1","name":"inbox.answer","payload":{"question_id":%q,"question_rev":%d,"words":"yes"}}`, q.QuestionID, q.Rev)
-	if ack, ev := acceptedPair(t, c, cmd); ack["status"] != statusAccepted || ev["name"] != "answer_recorded" {
+	if ack, ev := acceptedPair(t, c, cmd); ack["status"] != statusAccepted || ev["name"] != evAnswerRecorded {
 		t.Fatalf("ack = %v, event = %v", ack, ev)
 	}
 
 	nothingMore(t, c, 700*time.Millisecond)
 
-	if n := strings.Count(readFile(t, sessionLog(a)), "answer_recorded"); n != 1 {
+	if n := strings.Count(readFile(t, sessionLog(a)), evAnswerRecorded); n != 1 {
 		t.Fatalf("the channel log holds %d answer_recorded events, want 1", n)
 	}
 }
@@ -155,7 +155,7 @@ func TestApp_TheBridgeIsOffByDefaultAndDoesNotReplayOnRestart(t *testing.T) {
 
 	time.Sleep(300 * time.Millisecond)
 
-	if n := strings.Count(readFile(t, sessionLog(second)), "answer_recorded"); n != 1 {
+	if n := strings.Count(readFile(t, sessionLog(second)), evAnswerRecorded); n != 1 {
 		t.Fatalf("after a restart the channel log holds %d events, want 1", n)
 	}
 }
@@ -208,11 +208,11 @@ func TestApp_AnAnswerGivenWhileTheBridgeWasOffIsHistoryAndOnlyNewFactsAreAnnounc
 	deadline := time.Now().Add(time.Minute)
 
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(sessionLog(after)); err == nil && strings.Count(string(b), "answer_recorded") >= 1 && strings.Count(string(b), "question_asked") >= 1 {
+		if b, err := os.ReadFile(sessionLog(after)); err == nil && strings.Count(string(b), evAnswerRecorded) >= 1 && strings.Count(string(b), "question_asked") >= 1 {
 			time.Sleep(300 * time.Millisecond) // the history would land here
 
 			b, _ = os.ReadFile(sessionLog(after))
-			if strings.Count(string(b), "answer_recorded") != 1 || strings.Count(string(b), "question_asked") != 1 {
+			if strings.Count(string(b), evAnswerRecorded) != 1 || strings.Count(string(b), "question_asked") != 1 {
 				t.Fatalf("the history was announced or an event doubled:\n%s", b)
 			}
 

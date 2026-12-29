@@ -24,12 +24,24 @@ import (
 func sessionClient(t *testing.T, srv *httptest.Server, token string) (*websocket.Conn, int, error) {
 	t.Helper()
 
+	return sessionClientAs(t, srv, token, "")
+}
+
+// sessionClientAs is sessionClient with an X-AgentInk-Profile header (empty: none).
+func sessionClientAs(t *testing.T, srv *httptest.Server, token, profile string) (*websocket.Conn, int, error) {
+	t.Helper()
+
 	hdr := http.Header{}
 	if token != "" {
 		hdr.Set("Authorization", "Bearer "+token)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	if profile != "" {
+		hdr.Set("X-AgentInk-Profile", profile)
+	}
+
+	// The first dial for a profile composes it before the upgrade, which is slow on a loaded host.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
 	c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/v1/session", &websocket.DialOptions{HTTPHeader: hdr, Subprotocols: []string{session.Subprotocol}})
@@ -100,7 +112,7 @@ func TestApp_SessionChannelOnTheRemoteListener(t *testing.T) {
 		t.Fatalf("dial with a client token: %v", err)
 	}
 
-	if w := exchange(t, c, helloMsg); w["type"] != "welcome" || w["replay"] != "none" {
+	if w := exchange(t, c, helloMsg); w["type"] != frameWelcome || w["replay"] != "none" {
 		t.Fatalf("welcome = %v", w)
 	}
 
@@ -117,7 +129,7 @@ func TestApp_SessionChannelOnTheRemoteListener(t *testing.T) {
 	}
 
 	data, _ := ev["data"].(map[string]any)
-	if ack["status"] != statusAccepted || ev["name"] != "answer_recorded" || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "go ahead") {
+	if ack["status"] != statusAccepted || ev["name"] != evAnswerRecorded || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "go ahead") {
 		t.Fatalf("ack = %v, event = %v", ack, ev)
 	}
 
@@ -150,7 +162,7 @@ func TestApp_SessionChannelOnTheShellSocketNeedsNoToken(t *testing.T) {
 		t.Fatalf("dial the shell socket: %v", err)
 	}
 
-	if w := exchange(t, c, helloMsg); w["type"] != "welcome" {
+	if w := exchange(t, c, helloMsg); w["type"] != frameWelcome {
 		t.Fatalf("welcome = %v", w)
 	}
 }

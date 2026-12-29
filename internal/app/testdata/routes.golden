@@ -30,6 +30,7 @@ GET /v1/missions/{id}/reviews	404	404
 GET /v1/orders	200	200
 GET /v1/orders/{id}	400	400
 GET /v1/plans	200	200
+GET /v1/profiles	200	200
 GET /v1/projects	200	200
 GET /v1/projects/{slug}/modules	404	404
 GET /v1/projects/{slug}/modules/shipped	404	404
@@ -79,6 +80,7 @@ POST /v1/orders	400	415
 POST /v1/orders/import	400	415
 POST /v1/orders/{id}/decision	400	415
 POST /v1/orders/{id}/run	400	415
+POST /v1/profiles	400	415
 POST /v1/projects	400	415
 POST /v1/projects/{slug}/install	404	415
 POST /v1/projects/{slug}/missions	400	415

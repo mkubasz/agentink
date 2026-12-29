@@ -5,11 +5,9 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/mkubasz/agentink/internal/accounts"
 	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
 	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
-	"github.com/mkubasz/agentink/internal/app/installer"
-	"github.com/mkubasz/agentink/internal/app/resume"
-	"github.com/mkubasz/agentink/internal/app/workspace"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	hostsmodule "github.com/mkubasz/agentink/internal/hosts/module"
@@ -20,6 +18,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/layout"
 	"github.com/mkubasz/agentink/internal/platform/session"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
@@ -61,11 +60,15 @@ type HostRuntime struct {
 	sessions   *session.Hub
 	devices    *inkdomain.Devices // projected from the instance's bus
 
+	accounts *accounts.Service // the profiles of the instance (INK-69 H5)
+
+	// runtimes opens a profile's runtime on first use and closes idle ones; feeds maps the scope of
+	// every open profile to its event store for the session channel's feed (INK-69 H7).
+	runtimes *tenancy.Registry[*ProfileRuntime]
+	feeds    sync.Map
+
 	runtime       agentruntime.Runtime
 	agentRefs     *agentruntime.Refs
-	installer     *installer.Installer
-	workspace     *workspace.Service
-	resume        *resume.Service
 	agentProfiles *agentprofiles.Catalog
 	skills        *agentprofiles.SkillsCatalog
 	scoutVault    *scoutdomain.EquipmentVault

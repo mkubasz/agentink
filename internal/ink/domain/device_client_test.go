@@ -8,10 +8,14 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/ink/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
-const testProject = "shop"
+const (
+	testProject = "shop"
+	workProfile = "work"
+)
 
 func addedKind(t *testing.T, name, kind, hash string) eventlog.Envelope {
 	t.Helper()
@@ -192,5 +196,57 @@ func TestDevices_OnRevokedCancelStopsCalls(t *testing.T) {
 
 	if called {
 		t.Fatal("cancelled hook was called")
+	}
+}
+
+// INK-69 H6: a client binds to a scope; an event written before scopes replays as the default scope.
+func TestDevices_ClientScope(t *testing.T) {
+	t.Parallel()
+
+	ds := domain.NewDevices()
+
+	bound := domain.Added{Name: "work-ipad", Kind: domain.KindClient, TokenHash: "h1", Scope: &api.DeviceScope{User: "anna", Profile: workProfile}}
+	if err := bound.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	legacyData, _ := json.Marshal(map[string]any{"name": "old-ipad", "kind": "client", "profile": "shell", "token_hash": "h2", "projects": []string{}})
+	legacy := eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: domain.EventDeviceAdded, At: time.Now(), Project: domain.HubProject, Subject: "device/old-ipad", Rev: 1, Data: legacyData}
+
+	data, _ := json.Marshal(bound)
+	boundEv := eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: domain.EventDeviceAdded, At: time.Now(), Project: domain.HubProject, Subject: "device/work-ipad", Rev: 1, Data: data}
+
+	for _, e := range []eventlog.Envelope{legacy, boundEv} {
+		if err := ds.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if d, _ := ds.Get("work-ipad"); d.Scope == nil || *d.Scope != (api.DeviceScope{User: "anna", Profile: workProfile}) {
+		t.Errorf("bound device scope = %+v", d.Scope)
+	}
+
+	if d, _ := ds.Get("old-ipad"); d.Scope == nil || *d.Scope != domain.DefaultScope() {
+		t.Errorf("a legacy client must replay as the default scope, got %+v", d.Scope)
+	}
+}
+
+func TestAdded_ScopeValidation(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		a    domain.Added
+		ok   bool
+	}{
+		{"client with a profile gets the default user", domain.Added{Name: "a", Kind: domain.KindClient, Scope: &api.DeviceScope{Profile: workProfile}}, true},
+		{"client with a traversing profile", domain.Added{Name: "a", Kind: domain.KindClient, Scope: &api.DeviceScope{Profile: "../x"}}, false},
+		{"client with a bad user", domain.Added{Name: "a", Kind: domain.KindClient, Scope: &api.DeviceScope{User: "A B", Profile: workProfile}}, false},
+		{"a reader has no scope", domain.Added{Name: "a", Projects: []string{testProject}, Scope: &api.DeviceScope{Profile: workProfile}}, false},
+	} {
+		err := tc.a.Validate()
+		if (err == nil) != tc.ok || (!tc.ok && !errors.Is(err, domain.ErrBadScope)) {
+			t.Errorf("%s: err = %v", tc.name, err)
+		}
 	}
 }

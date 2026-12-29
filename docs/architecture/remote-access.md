@@ -30,4 +30,23 @@ flowchart LR
 Settings: `--remote-listen` (`AGENTINK_REMOTE_LISTEN`), `--remote-tls-cert` / `--remote-tls-key` (`AGENTINK_REMOTE_TLS_CERT`,
 `AGENTINK_REMOTE_TLS_KEY`), `--remote-tls-proxy` (`AGENTINK_REMOTE_TLS_PROXY`). Pairing: `agentink-cli device add <name> --kind client`.
 
-Open: scopes per token, expiry, binding to a tenancy profile (INK-55 Q7 to Q10).
+### Tokens bound to a user and a profile (INK-69 H6)
+
+A `client` device carries a **scope** (user and profile) recorded in its `DeviceAdded` event (additive field `scope`; an event without it replays as the default scope, so every
+token made before this step is bound to `owner/default`). `Bearer` puts the token's scope in the request context **before** `tenancy.Middleware` runs, marked as bound:
+
+| Request | Result |
+|---|---|
+| no `X-AgentInk-Profile` | the token's profile |
+| header equals the token's profile | the same |
+| header names another valid profile (or of another user: the user cannot be named) | `403`, the route never runs |
+| header is not a slug | `400` |
+| session `hello.profile` differs from the token's profile | `bye unauthorized`, socket closed |
+| the bound profile does not exist (archived, removed) | `404` as for any request |
+| `GET /v1/profiles` | only the token's own profile; `POST /v1/profiles` is refused for remote requests (the launch guard), creating a profile is the owner's act |
+
+`agentink-cli device add <name> --kind client --tenant-profile <p> [--user <u>]` binds a new token (the profile must exist: `404` otherwise). `--profile` keeps its older meaning, the
+*device* profile (a label such as `shell` or `supernote-manta`), see Clarify Q28 of INK-69. Revocation stays host-level: the device registry is the instance's, and it closes the device's sockets and in-flight
+requests whatever profile they were bound to. Local sockets (the CLI's and the shell's) carry no token and keep choosing the profile with the header: they are the owner's own machine.
+
+Open: scopes per token other than the profile, expiry (INK-55 Q7 to Q9).

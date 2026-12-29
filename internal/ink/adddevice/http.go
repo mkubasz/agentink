@@ -25,7 +25,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteJSON(w, http.StatusCreated, res)
 	case errors.Is(err, domain.ErrExists):
 		httpapi.WriteError(w, http.StatusConflict, err)
-	case errors.Is(err, domain.ErrBadName), errors.Is(err, domain.ErrNoProject), errors.Is(err, domain.ErrBadKind):
+	case errors.Is(err, domain.ErrNoSuchProfile):
+		httpapi.WriteError(w, http.StatusNotFound, err)
+	case errors.Is(err, domain.ErrBadName), errors.Is(err, domain.ErrNoProject), errors.Is(err, domain.ErrBadKind), errors.Is(err, domain.ErrBadScope):
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 	default:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)

@@ -1,9 +1,6 @@
 package app
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -15,8 +12,6 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
-	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
-	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 )
 
 const eventOrdersUpdated = "OrdersUpdated"
@@ -31,10 +26,7 @@ func (a *App) initOrders() error {
 
 	var completer ordersdomain.Completer
 	if evalMode != ordersdomain.ModeHeuristic {
-		completer = ordersStewardCompleter{
-			vault:   a.stewardVault,
-			workDir: a.cfg.DataDir,
-		}
+		completer = knowledgebridge.OrdersCompleter{Vault: a.stewardVault, WorkDir: a.cfg.DataDir}
 	}
 
 	a.ordersStore = store
@@ -102,71 +94,4 @@ func (a *App) notifySpecsRescanned(project string) {
 		Project: project,
 		At:      now.UTC(),
 	})
-}
-
-// ordersStewardCompleter bridges internal/orders/domain.Completer to
-// internal/steward/domain.AIProvider inside the composition root (ADR 0001, ADR 0020).
-type ordersStewardCompleter struct {
-	vault   *stewardvault.Vault
-	workDir string
-}
-
-func (s ordersStewardCompleter) Complete(
-	ctx context.Context,
-	providerID, model, systemPrompt, userPrompt string,
-) (output, usedProvider, usedModel string, err error) {
-	if s.vault == nil {
-		return "", "", "", fmt.Errorf("%w: steward provider vault unavailable", ordersdomain.ErrProviderUnconfigured)
-	}
-
-	adapter := knowledgebridge.StewardCompleter{Vault: s.vault, WorkDir: s.workDir}
-
-	output, usedProvider, usedModel, err = adapter.Complete(ctx, providerID, model, systemPrompt, userPrompt)
-	if err != nil {
-		return "", usedProvider, usedModel, classifyOrdersProviderError(providerID, err)
-	}
-
-	return output, usedProvider, usedModel, nil
-}
-
-func classifyOrdersProviderError(providerID string, err error) error {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return err
-	}
-
-	explicit := strings.TrimSpace(providerID) != ""
-
-	if isStewardUnconfiguredError(err) {
-		if explicit {
-			return fmt.Errorf("%w: %w", ordersdomain.ErrProviderConfig, err)
-		}
-
-		return fmt.Errorf("%w: %w", ordersdomain.ErrProviderUnconfigured, err)
-	}
-
-	if isStewardConfigError(err) {
-		return fmt.Errorf("%w: %w", ordersdomain.ErrProviderConfig, err)
-	}
-
-	return err
-}
-
-func isStewardUnconfiguredError(err error) bool {
-	return errors.Is(err, stewardprovider.ErrMissingAPIKey) ||
-		errors.Is(err, stewardprovider.ErrMissingBinary) ||
-		strings.Contains(err.Error(), "is disabled")
-}
-
-func isStewardConfigError(err error) bool {
-	if errors.Is(err, stewardprovider.ErrProviderUnknown) ||
-		errors.Is(err, stewardprovider.ErrProviderDisabled) ||
-		errors.Is(err, stewardprovider.ErrBadBaseURL) ||
-		errors.Is(err, stewardprovider.ErrUnsupportedKind) ||
-		errors.Is(err, stewardprovider.ErrBadArg) {
-		return true
-	}
-
-	msg := err.Error()
-
-	return strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403")
 }

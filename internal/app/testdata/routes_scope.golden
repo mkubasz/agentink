@@ -30,6 +30,7 @@ GET /v1/missions/{id}/reviews	profile
 GET /v1/orders	profile
 GET /v1/orders/{id}	profile
 GET /v1/plans	profile
+GET /v1/profiles	instance
 GET /v1/projects	profile
 GET /v1/projects/{slug}/modules	profile
 GET /v1/projects/{slug}/modules/shipped	profile
@@ -80,6 +81,7 @@ POST /v1/orders	profile
 POST /v1/orders/import	profile
 POST /v1/orders/{id}/decision	profile
 POST /v1/orders/{id}/run	profile
+POST /v1/profiles	instance
 POST /v1/projects	profile
 POST /v1/projects/{slug}/install	profile
 POST /v1/projects/{slug}/missions	profile

@@ -42,6 +42,7 @@ func RemoteDevice(r *http.Request) (api.Device, bool) {
 type Bearer struct {
 	auth   BearerAuthenticator
 	cancel func()
+	bind   func(context.Context, api.Device) context.Context
 
 	mu       sync.Mutex
 	next     uint64
@@ -50,9 +51,24 @@ type Bearer struct {
 	closeOnce sync.Once
 }
 
+// BearerOption tunes a Bearer.
+type BearerOption func(*Bearer)
+
+// WithBinder lets the caller put what the token stands for in the request context before any
+// other middleware runs: the tenancy scope the token is bound to (INK-69 H6). httpapi cannot
+// import tenancy, so the composition root supplies it.
+func WithBinder(bind func(context.Context, api.Device) context.Context) BearerOption {
+	return func(b *Bearer) { b.bind = bind }
+}
+
 // NewBearer registers the revocation hook with auth; call Close to remove it.
-func NewBearer(auth BearerAuthenticator) *Bearer {
+func NewBearer(auth BearerAuthenticator, opts ...BearerOption) *Bearer {
 	b := &Bearer{auth: auth, inflight: map[string]map[uint64]context.CancelFunc{}}
+
+	for _, opt := range opts {
+		opt(b)
+	}
+
 	b.cancel = auth.OnRevoked(b.revoked)
 
 	return b
@@ -85,7 +101,12 @@ func (b *Bearer) Wrap(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx, cancel := context.WithCancel(context.WithValue(r.Context(), remoteKey{}, device))
+		base := context.WithValue(r.Context(), remoteKey{}, device)
+		if b.bind != nil {
+			base = b.bind(base, device)
+		}
+
+		ctx, cancel := context.WithCancel(base)
 		defer cancel()
 
 		id := b.track(device.Name, cancel)

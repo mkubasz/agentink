@@ -32,6 +32,10 @@ type Config struct {
 	// and returns the function that removes it (App.OnDeviceRevoked).
 	OnRevoked func(fn func(name string)) (cancel func())
 	Now       func() time.Time
+	// Hold asks the host for the profile of scope and keeps it open until release is called: it is
+	// how the hub never opens a profile that does not exist (the error wraps ErrNoProfile) and never
+	// lets a profile with an open channel go idle (INK-69 H7). Nil holds nothing (tests, a bare hub).
+	Hold func(ctx context.Context, scope tenancy.Scope) (release func(), err error)
 	// Feed returns the domain event source of a profile scope, or nil when that profile has none
 	// (no feed runs for it). When nil, the hub bridges no domain event at all (the zero value).
 	Feed func(scope tenancy.Scope) FeedSource
@@ -81,7 +85,8 @@ type runtime struct {
 	act  *activation.Activation
 	dec  *decider
 	log  *fileLog
-	pump *pump // nil when the profile has no feed
+	pump *pump  // nil when the profile has no feed
+	hold func() // gives the profile back to the host once the runtime is closed; nil without Config.Hold
 }
 
 // Close saves the feed's last checkpoint, stops the activation and closes the log.
@@ -92,8 +97,17 @@ func (r *runtime) Close() error {
 		errs = append(errs, r.pump.close())
 	}
 
-	return errors.Join(append(errs, r.act.Close(), r.log.Close())...)
+	errs = append(errs, r.act.Close(), r.log.Close())
+
+	if r.hold != nil { // the profile may go idle only now: nothing reads its store any more
+		r.hold()
+	}
+
+	return errors.Join(errs...)
 }
+
+// ErrNoProfile says the host has no such profile: the channel is not opened and nothing is created.
+var ErrNoProfile = errors.New("session: no such profile")
 
 // Hub serves the session channel. One activation per profile scope is opened on first use
 // through a [tenancy.Registry]. It is a managed lifecycle unit: [Hub.Wait] returns once
@@ -150,14 +164,24 @@ func (h *Hub) open(ctx context.Context, scope tenancy.Scope) (*runtime, error) {
 		return nil, err //nolint:wrapcheck // names the scope
 	}
 
+	hold := func() {}
+
+	if h.cfg.Hold != nil {
+		if hold, err = h.cfg.Hold(ctx, scope); err != nil {
+			return nil, err //nolint:wrapcheck // names the scope
+		}
+	}
+
 	log, err := openFileLog(filepath.Join(dir, "session", "events.jsonl"), scope.Profile, h.cfg.ReplayWindow)
 	if err != nil {
+		hold()
+
 		return nil, err
 	}
 
 	d := &decider{now: h.cfg.Now, last: log.lastID()}
 
-	opts := []activation.Option{activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)), activation.WithEffect(h.effect)}
+	opts := []activation.Option{activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)), activation.WithEffect(h.effectFor(scope))}
 	if h.cfg.Mailbox > 0 {
 		opts = append(opts, activation.WithMailbox(h.cfg.Mailbox))
 	}
@@ -166,10 +190,12 @@ func (h *Hub) open(ctx context.Context, scope tenancy.Scope) (*runtime, error) {
 	if err != nil {
 		_ = log.Close()
 
+		hold()
+
 		return nil, err //nolint:wrapcheck // names the scope
 	}
 
-	rt := &runtime{act: act, dec: d, log: log}
+	rt := &runtime{act: act, dec: d, log: log, hold: hold}
 
 	if err := h.openFeed(scope, dir, rt); err != nil {
 		_ = rt.Close()
@@ -205,6 +231,13 @@ func (h *Hub) openFeed(scope tenancy.Scope, dir string, rt *runtime) error {
 	}
 
 	return nil
+}
+
+// CloseIdle closes the profile runtimes (activation, log, feed) that no socket and no feed pass has
+// used for maxIdle, saving their last checkpoint and giving the profile back to the host. A runtime
+// with an open socket is never closed. It returns how many it closed.
+func (h *Hub) CloseIdle(maxIdle time.Duration) (int, error) {
+	return h.registry.CloseIdle(maxIdle) //nolint:wrapcheck // the registry names the runtime
 }
 
 // Handler serves `GET /v1/session`. It must be mounted behind the bearer middleware of the
@@ -321,3 +354,19 @@ func (h *Hub) unauthorized(w http.ResponseWriter) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// WithRoute serves GET /v1/session from the hub and everything else from next. The route is not in
+// the shared mux, so no listener gets it by accident.
+func WithRoute(hub *Hub, next http.Handler) http.Handler {
+	sessionHandler := hub.Handler()
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/session" {
+			sessionHandler.ServeHTTP(w, r)
+
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
 
 // Event types the context emits about devices.
@@ -50,6 +51,10 @@ var (
 	ErrExists    = errors.New("agentink-cli: a device with that name exists")
 	ErrNoProject = errors.New("agentink-cli: a device needs at least one project")
 	ErrBadKind   = errors.New("agentink-cli: device kind must be reader or client")
+	// ErrBadScope says a scope is not made of slugs, or is given to a reader.
+	ErrBadScope = errors.New("agentink-cli: a device scope needs a user and a profile (slugs) and belongs to a client")
+	// ErrNoSuchProfile says a client was to be bound to a profile that does not exist.
+	ErrNoSuchProfile = errors.New("agentink-cli: no such profile to bind the device to")
 )
 
 // Added is the payload of DeviceAdded. The token itself is never logged:
@@ -61,6 +66,9 @@ type Added struct {
 	Profile   string   `json:"profile"`
 	TokenHash string   `json:"token_hash"`
 	Projects  []string `json:"projects"`
+	// Scope binds a client token to a user and tenancy profile (INK-69 H6). An event written before
+	// scopes has none and replays as the default scope.
+	Scope *api.DeviceScope `json:"scope,omitempty"`
 }
 
 // Validate checks a registration.
@@ -73,6 +81,10 @@ func (a *Added) Validate() error {
 	case "", KindReader:
 		a.Kind = KindReader
 
+		if a.Scope != nil {
+			return ErrBadScope
+		}
+
 		if len(a.Projects) == 0 {
 			return ErrNoProject
 		}
@@ -84,11 +96,44 @@ func (a *Added) Validate() error {
 		if a.Profile == "" {
 			a.Profile = DefaultClientProfile
 		}
+
+		if err := a.normalizeScope(); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("%w: %q", ErrBadKind, a.Kind)
 	}
 
 	sort.Strings(a.Projects)
+
+	return nil
+}
+
+// DefaultScope is what a client bound to nothing is bound to.
+func DefaultScope() api.DeviceScope {
+	d := tenancy.DefaultScope()
+
+	return api.DeviceScope{User: d.User, Profile: d.Profile}
+}
+
+// normalizeScope fills the user of a scope that names only a profile and checks the slugs. A client
+// with no scope stays without one: it replays as the default scope.
+func (a *Added) normalizeScope() error {
+	if a.Scope == nil {
+		return nil
+	}
+
+	if a.Scope.User == "" {
+		a.Scope.User = tenancy.DefaultUser
+	}
+
+	if a.Scope.Profile == "" {
+		a.Scope.Profile = tenancy.DefaultProfile
+	}
+
+	if err := (tenancy.Scope{User: a.Scope.User, Profile: a.Scope.Profile}).Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrBadScope, err)
+	}
 
 	return nil
 }
@@ -159,7 +204,18 @@ func (ds *Devices) fold(e eventlog.Envelope) (string, error) {
 			a.Kind = KindReader
 		}
 
-		ds.byID[a.Name] = api.Device{Name: a.Name, Kind: a.Kind, Profile: a.Profile, Projects: a.Projects, AddedAt: e.At}
+		d := api.Device{Name: a.Name, Kind: a.Kind, Profile: a.Profile, Projects: a.Projects, AddedAt: e.At}
+
+		switch {
+		case a.Scope != nil:
+			sc := *a.Scope
+			d.Scope = &sc
+		case d.Kind == KindClient:
+			def := DefaultScope() // a token made before scopes is bound to the default profile (Q29 = A)
+			d.Scope = &def
+		}
+
+		ds.byID[a.Name] = d
 		ds.hash[a.Name] = a.TokenHash
 	case EventDeviceRevoked:
 		var r struct {

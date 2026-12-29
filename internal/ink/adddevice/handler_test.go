@@ -82,3 +82,30 @@ func TestHandle_UnknownKindIsRefused(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// INK-69 H6: a client is bound to a profile that exists, and the scope reaches the event and the projection.
+func TestHandle_ClientScopeNeedsAnExistingProfile(t *testing.T) {
+	t.Parallel()
+
+	ds := domain.NewDevices()
+	bus := &applyBus{ds: ds}
+	h := adddevice.New(bus, ds, nil, nil)
+	h.RequireProfile(func(user, profile string) bool { return user == "owner" && profile == "work" })
+
+	res, err := h.Handle(t.Context(), api.AddDeviceRequest{Name: "ipad", Kind: domain.KindClient, Scope: &api.DeviceScope{Profile: "work"}})
+	if err != nil || res.Device.Scope == nil || *res.Device.Scope != (api.DeviceScope{User: "owner", Profile: "work"}) {
+		t.Fatalf("Handle = %+v, %v", res.Device.Scope, err)
+	}
+
+	if !strings.Contains(string(bus.events[0].Data), `"scope":{"user":"owner","profile":"work"}`) {
+		t.Errorf("the event does not record the scope: %s", bus.events[0].Data)
+	}
+
+	if _, err := h.Handle(t.Context(), api.AddDeviceRequest{Name: "tab", Kind: domain.KindClient, Scope: &api.DeviceScope{Profile: "ghost"}}); !errors.Is(err, domain.ErrNoSuchProfile) {
+		t.Errorf("a ghost profile = %v", err)
+	}
+
+	if _, err := h.Handle(t.Context(), api.AddDeviceRequest{Name: "tab", Kind: domain.KindClient, Scope: &api.DeviceScope{Profile: "../x"}}); !errors.Is(err, domain.ErrBadScope) {
+		t.Errorf("a traversing profile = %v", err)
+	}
+}

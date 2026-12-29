@@ -73,3 +73,19 @@ func FromContext(ctx context.Context) (Scope, bool) {
 
 	return scope, ok
 }
+
+type boundKey struct{}
+
+// WithBoundScope returns a context that carries the scope of a credential: a token bound to one
+// user and profile. tenancy.Middleware then lets a header name that profile only, never another
+// (INK-69 H6).
+func WithBoundScope(ctx context.Context, scope Scope) context.Context {
+	return context.WithValue(WithScope(ctx, scope), boundKey{}, true)
+}
+
+// IsBound reports whether the scope in ctx came from a credential and cannot be widened.
+func IsBound(ctx context.Context) bool {
+	bound, _ := ctx.Value(boundKey{}).(bool)
+
+	return bound
+}

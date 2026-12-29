@@ -149,6 +149,33 @@ Status (H4 built, 2026-12-29). Design as built:
   the request's profile. Module routes are still bound at construction to the default profile's module instances, because only that profile is composed; H5 builds the second composition and moves their
   registration into a mux per runtime, behind the same gate and class table. This is stated, not hidden: until H5 no request can name another profile that exists.
 
+Design (2026-12-29, INK-69 H5, before the code; [ADR 0072](../adr/0072-a-profile-is-composed-by-its-own-app-shell-and-served-by-a-mux-per-runtime.md)):
+
+- **Accounts.** `internal/accounts` is the only writer of `users/<user>/profiles/<profile>/profile.json`. `Create(user, slug, name, world)` validates the slug (the `tenancy` rule: no separator, no dot, so a name cannot traverse), refuses a
+  duplicate (`ErrExists`, `409`), refuses an unknown world, and writes the record (ULID id, `home: instance`, `schema_version`) atomically; a directory without `profile.json` is not a profile, so a crash in the middle leaves nothing to clean.
+  `List(user)` reads the user's profile directories; `Archive(user, slug)` sets `archived_at` in `profile.json` (an archived profile opens as not found; the default profile cannot be archived). A user is the directory `users/<user>/`;
+  H5 has no user records and no user routes (INK-66 owns roles). `GET /v1/profiles` lists the profiles of the request's user, `POST /v1/profiles` creates one for that user; the body can never name another user (the user comes from the scope).
+  Both are `instance` routes: they use no profile runtime.
+- **The composer.** Opening a second profile builds a second `App` shell: `&App{HostRuntime: host, ProfileRuntime: p}` with the same composition code the default profile runs (modules, projections, workers, activity, knowledge, orders, replay, workflow
+  directory), minus what is the instance's: the WebDAV share, the machine registry, the machines' link and the relay branches stay with the default profile. Every service that attaches to a profile's registry and missions (`workspace`, `installer`, `resume`)
+  moved from `HostRuntime` to `ProfileRuntime`: it was documented as stateless, but `Attach` gives it the profile's stores, so sharing it would leak between profiles. `agentRefs` stays shared: its keys are mission ULIDs, unique across profiles,
+  and a profile resolves a mission only through its own store first.
+- **A mux per runtime.** Each composed profile registers the module routes on its own `mux` and `webMux`. The host muxes keep the full route set; the scope gate still classifies by the host mux's pattern, and for a `profile` route whose runtime is not the
+  default's the request is served by that runtime's mux, so a handler can only ever reach its own profile's module instances. A test walks the `profile` class of `routes_scope.golden` and requires every pattern in the runtime's mux.
+- **Teardown.** A composed profile closes itself: stop streams, workers (agents module), the watcher, modules, then index and store, so an idle close releases everything and a reopen starts from the logs.
+- **Instance events and SSE.** The panel stream of the default profile still carries the instance's device and machine events (as it did when they shared the log). A composed profile's stream never does: its broker is fed by its own bus only.
+  Other profiles do not see devices or machines come and go; a profile-aware instance stream is a later item (Clarify Q26).
+- **World per profile.** The profile's world is in `profile.json` (set at creation) and seeds the worlds module until the first `WorldSelected` event of that profile (Q24 = A: the event name stays).
+- **Limits, stated.** A composed profile has no machine link (missions on registered machines), no WebDAV share, no sync-folder watcher and no Obsidian backup: those serve the default profile (Q10, `share` row of the INK-69 table).
+
+Status (H5 built, 2026-12-29): as designed above. `internal/accounts` and `GET/POST /v1/profiles` exist; a second profile opens through the registry with its own modules, mux, SSE broker, event store, index and workflow directory;
+the H4 limit is gone. Tests: the isolation suite (`profiles_isolation_test.go`, gate G9) and the composer tests (`compose_test.go`). `internal/app` stays under its ceiling by moving the decision analytics routes (`decisionsapi`), the Orders completer
+(`knowledgebridge`), the spec-flow question adapter (`specbridge`), the hook-file helpers (`hookfiles`) and the layout check (`layout.Ensure`) out.
+
+Design (2026-12-29, INK-69 H7): the session hub's front door stays host-level (`HostRuntime.SessionHub`, built from the host, never from a profile's shell); each profile contributes its feed and its inbox through the registry. Details in
+[`client-server-transport.md`](client-server-transport.md) ("Per profile"): `Hold` per scope, a feed table filled at open and cleared at close, one doorbell reaction per profile bus, `Hub.CloseIdle` before the profile sweep, and the
+rule that a profile with an open channel socket is never idle-closed.
+
 Rules: a profile that does not exist is `404` (only `POST /v1/profiles` creates one); a runtime with an open request, SSE stream, channel socket or running mission is not idle; the header never reaches
 another user; `client` tokens are bound to user and profile in rollout step (d); every route is classified host, profile, instance or public in the `routes_scope` golden.
 The field-by-field table (with the ambiguous ones, such as `inkmodule`, `hostLink`, `share`, `agentRefs`) is in INK-69.

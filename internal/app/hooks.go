@@ -1,13 +1,7 @@
 package app
 
 import (
-	"bytes"
-	"errors"
-	"fmt"
-	"io/fs"
 	"log/slog"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -16,6 +10,7 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
+	"github.com/mkubasz/agentink/internal/app/hookfiles"
 	"github.com/mkubasz/agentink/internal/app/resume"
 	"github.com/mkubasz/agentink/internal/app/workspace"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
@@ -101,14 +96,14 @@ func (a *App) observe(rt runtime.Runtime) runtime.Runtime {
 		return rt
 	}
 
-	settings, err := writeHooksFile(filepath.Join(a.instancePaths.Hooks(), claudeSettingsFile), observed.ClaudeHookSettings())
+	settings, err := hookfiles.Write(filepath.Join(a.instancePaths.Hooks(), claudeSettingsFile), observed.ClaudeHookSettings())
 	if err != nil {
 		a.logger.Warn("mission activity off for claude: hooks file", "err", err)
 
 		settings = ""
 	}
 
-	piExt, err := writeHooksFile(filepath.Join(a.instancePaths.Hooks(), piExtensionFile), observed.PiHookExtension())
+	piExt, err := hookfiles.Write(filepath.Join(a.instancePaths.Hooks(), piExtensionFile), observed.PiHookExtension())
 	if err != nil {
 		a.logger.Warn("mission activity off for pi: hooks extension", "err", err)
 
@@ -125,51 +120,7 @@ func (a *App) observe(rt runtime.Runtime) runtime.Runtime {
 }
 
 // inkBin is AGENTINK_BIN, else the `agentink-cli` beside agentinkd, else `agentink-cli` on PATH.
-func (a *App) inkBin() string {
-	if a.cfg.InkBin != "" {
-		return a.cfg.InkBin
-	}
-
-	if exe, err := os.Executable(); err == nil {
-		sibling := filepath.Join(filepath.Dir(exe), "agentink-cli")
-		if info, err := os.Stat(sibling); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
-			return sibling
-		}
-	}
-
-	if p, err := exec.LookPath("agentink-cli"); err == nil {
-		if abs, err := filepath.Abs(p); err == nil {
-			return abs
-		}
-	}
-
-	return ""
-}
-
-// writeHooksFile writes content at p (0600) unless it is already there byte
-// for byte, and returns p.
-func writeHooksFile(p string, content []byte) (string, error) {
-	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, content) { //nolint:gosec // p is under the hub's data dir
-		return p, nil
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("app: read %s: %w", p, err)
-	}
-
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return "", fmt.Errorf("app: hooks dir: %w", err)
-	}
-
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, content, 0o600); err != nil {
-		return "", fmt.Errorf("app: write %s: %w", tmp, err)
-	}
-
-	if err := os.Rename(tmp, p); err != nil {
-		return "", fmt.Errorf("app: rename %s: %w", p, err)
-	}
-
-	return p, nil
-}
+func (a *App) inkBin() string { return hookfiles.InkBin(a.cfg.InkBin) }
 
 // markHub writes hub_stopped or hub_started into every live run's timeline
 // (AQ4 A). A failure is logged, not returned: a timeline marker never stops

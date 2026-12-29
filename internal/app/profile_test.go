@@ -19,7 +19,7 @@ func TestProfileOpener_OpensTheDefaultProfileInItsLayoutDirectory(t *testing.T) 
 	t.Parallel()
 
 	dir := t.TempDir()
-	open := profileOpener(config.Config{DataDir: dir, DuckThreads: 2, DuckMemoryLimit: "256MB"}, slog.New(slog.DiscardHandler))
+	open := profileOpener(config.Config{DataDir: dir, DuckThreads: 2, DuckMemoryLimit: "256MB"}, slog.New(slog.DiscardHandler), nil)
 
 	p, err := open(context.Background(), tenancy.DefaultScope())
 	if err != nil {
@@ -65,7 +65,7 @@ func TestProfileOpener_AnUnknownProfileIsNotFoundAndNothingIsCreated(t *testing.
 	t.Parallel()
 
 	dir := t.TempDir()
-	open := profileOpener(config.Config{DataDir: dir}, slog.New(slog.DiscardHandler))
+	open := profileOpener(config.Config{DataDir: dir}, slog.New(slog.DiscardHandler), nil)
 
 	_, err := open(context.Background(), tenancy.Scope{User: ownerUser, Profile: "ghost"})
 	if !errors.Is(err, ErrProfileNotFound) {
@@ -97,7 +97,7 @@ func TestProfileOpener_AnExistingSecondProfileIsNotComposedYet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	open := profileOpener(config.Config{DataDir: dir}, slog.New(slog.DiscardHandler))
+	open := profileOpener(config.Config{DataDir: dir}, slog.New(slog.DiscardHandler), nil)
 	if _, err := open(context.Background(), scope); !errors.Is(err, errProfileNotComposed) {
 		t.Fatalf("err = %v, want errProfileNotComposed", err)
 	}

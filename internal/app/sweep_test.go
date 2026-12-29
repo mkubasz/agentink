@@ -149,7 +149,7 @@ func queuedMissionEvent(t *testing.T) eventlog.Envelope {
 func TestProfileRuntime_IdleCloseSparesAMissionAndReopensWithItsState(t *testing.T) {
 	t.Parallel()
 
-	reg := tenancy.NewRegistry(profileOpener(config.Config{DataDir: t.TempDir()}, slog.New(slog.DiscardHandler)))
+	reg := tenancy.NewRegistry(profileOpener(config.Config{DataDir: t.TempDir()}, slog.New(slog.DiscardHandler), nil))
 	reg.SetBusy((*ProfileRuntime).busy)
 
 	t.Cleanup(func() { _ = reg.Close() })

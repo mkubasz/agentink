@@ -31,7 +31,7 @@ func remoteHub(t *testing.T, cfg config.Config) (a *app.App, token string) {
 
 	t.Cleanup(func() { _ = a.Close() })
 
-	body, _ := json.Marshal(api.AddDeviceRequest{Name: "ipad", Kind: "client"})
+	body, _ := json.Marshal(api.AddDeviceRequest{Name: "ipad", Kind: kindClient})
 	rec := httptest.NewRecorder()
 	a.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://unix/v1/devices", bytes.NewReader(body)))
 
