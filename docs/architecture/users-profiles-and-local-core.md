@@ -199,9 +199,9 @@ returns the profile paths (`profile.json`, `projects/<slug>`, `decision-graph.js
 (`{"version":2}`; absent means version 1, the old layout; a higher version is `ErrNewer`; the write is atomic). `layout.BackupDir` places the whole-directory backup beside the data directory.
 A test asserts that every destination in `migrate.Inventory()` is produced by the resolver, so the two cannot drift.
 
-How it is wired (H3 and H4, not done): `app.New` builds one `layout.Instance` and, per `ProfileRuntime`, one `layout.Profile`, and passes the paths to the stores in place of
+How it is wired (H3, built 2026-12-29): `app.New` builds one `layout.Instance` and, per `ProfileRuntime`, one `layout.Profile`, and passes the paths to the stores in place of
 `filepath.Join(cfg.DataDir, ...)` (`knowledge.go`, `orders.go`, `workspace.go`, the activity log, `hosts.go`, `hooks.go`, `openAuxiliaryVaults`, the workflow directory). The CLI's `spec sync` takes
-`Profile.Workflows()` for its `--profile`. Until then the hub keeps reading the old layout; after M3 moves the files, the call sites must already use the resolver, so H3 lands before M3 is enabled by default.
+`Profile.Workflows()` for its `--profile`. The hub reads only the new layout: `app.New` refuses the old one (`ErrOldLayout`). `TestNoHandJoinedDataDir` keeps the call sites on the resolver.
 
 ## Open points (from the spec's Clarify)
 
