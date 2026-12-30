@@ -1,0 +1,58 @@
+{
+  "profiles": [
+    {
+      "id": "agy",
+      "label": "Antigravity CLI",
+      "binary": "agy",
+      "args": [],
+      "prompt_flag": "--prompt-interactive",
+      "prompt_flag_equals": true,
+      "auto_exit_prompt_flag": "--print",
+      "auto_exit_prompt_flag_equals": true,
+      "prep_args": ["--mode", "plan", "--output-format", "text"],
+      "prep_prompt_flag": "--print",
+      "prep_prompt_flag_equals": true,
+      "model_flag": "--model",
+      "effort_flag": "--effort",
+      "default_model": "gemini-4-neon-high",
+      "default_effort": "high"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "binary": "claude",
+      "args": [],
+      "auto_exit_args": ["-p"],
+      "prep_args": [
+        "-p",
+        "--no-session-persistence",
+        "--permission-mode",
+        "plan",
+        "--permission-prompts",
+        "none",
+        "--disallowedTools",
+        "Edit,Write,NotebookEdit,Bash",
+        "--strict-mcp-config",
+        "--mcp-config",
+        "{\"mcpServers\":{}}"
+      ],
+      "model_flag": "--model",
+      "effort_flag": "--effort",
+      "default_model": "opus",
+      "default_effort": "high"
+    },
+    {
+      "id": "pi",
+      "label": "Pi Coding Agent",
+      "binary": "pi",
+      "args": [],
+      "auto_exit_args": ["-p"],
+      "prep_args": ["--no-session", "--tools", "read,grep,find,ls"],
+      "prep_prompt_flag": "-p",
+      "model_flag": "--model",
+      "effort_flag": "--thinking",
+      "default_model": "gemini-4-neon",
+      "default_effort": "high"
+    }
+  ]
+}

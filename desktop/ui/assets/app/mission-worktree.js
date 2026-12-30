@@ -34,6 +34,7 @@ const STR = {
     why: {
       live: (who) => `${who} works in it`,
       end_unconfirmed: (who) => `the agent of ${who} may still run in it`,
+      dependent: (who) => `${who} depends on its branch`,
       uncommitted: (n) => `${n} changed ${n === 1 ? 'file is' : 'files are'} not committed`,
       untracked: (n) => `${n} new ${n === 1 ? 'file is' : 'files are'} not in git`,
       unmerged: (n) => `${n} ${n === 1 ? 'commit is' : 'commits are'} not in the project yet`,
@@ -65,6 +66,7 @@ const STR = {
     why: {
       live: (who) => `pracuje w nim ${who}`,
       end_unconfirmed: (who) => `może w nim jeszcze działać agent misji ${who}`,
+      dependent: (who) => `od jej gałęzi zależy ${who}`,
       uncommitted: (n) => `${n} ${plural(n, 'zmieniony plik', 'zmienione pliki', 'zmienionych plików')} bez commita`,
       untracked: (n) => `${n} ${plural(n, 'nowy plik, którego', 'nowe pliki, których', 'nowych plików, których')} nie ma w gicie`,
       unmerged: (n) => `${n} ${plural(n, 'commit, którego', 'commity, których', 'commitów, których')} nie ma jeszcze w projekcie`,

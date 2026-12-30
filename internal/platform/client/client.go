@@ -577,6 +577,20 @@ func (c *Client) StopMission(ctx context.Context, missionID string) (api.Mission
 	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/stop", struct{}{}, &out)
 }
 
+// FinishMission explicitly completes a running local mission cleanly (exit_code: 0).
+func (c *Client) FinishMission(ctx context.Context, missionID string) (api.MissionView, error) {
+	var out api.MissionView
+
+	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/finish", struct{}{}, &out)
+}
+
+// RequeueMission updates schedule, folder/worktree, or prep retry options on a queued mission.
+func (c *Client) RequeueMission(ctx context.Context, missionID string, req api.RequeueMissionRequest) (api.MissionView, error) {
+	var out api.MissionView
+
+	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/requeue", req, &out)
+}
+
 // RegisterMission registers a manually opened agent session or re-attaches/reopens
 // an existing mission (Unix socket only).
 func (c *Client) RegisterMission(ctx context.Context, req api.RegisterMissionRequest) (api.RegisterMissionResponse, error) {

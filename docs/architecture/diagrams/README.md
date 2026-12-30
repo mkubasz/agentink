@@ -40,6 +40,7 @@ open them and move boxes freely.
 | Tablet and remote mode (INK-55) | [mmd](tablet-remote-mode.mmd) | [excalidraw](tablet-remote-mode.excalidraw) | - |
 | Android tablet development cycle (INK-56) | [mmd](android-tablet-cycle.mmd) | [excalidraw](android-tablet-cycle.excalidraw) | - |
 | Mission folders, changes and review | [mmd](mission-folders-and-review.mmd) | [excalidraw](mission-folders-and-review.excalidraw) | - |
+| Dependency-aware mission queue and pre-clarification (INK-73 / ADR 0077) | [mmd](mission-queue-and-preclarify.mmd) | [excalidraw](mission-queue-and-preclarify.excalidraw) | - |
 | Mission statuses | [mmd](mission-lifecycle.mmd) | [excalidraw](mission-lifecycle.excalidraw) | - |
 | The question and answer loop (sequence) | [mmd](question-answer-loop.mmd) | [excalidraw](question-answer-loop.excalidraw) | - |
 | Open specs by theme | [mmd](roadmap-overview.mmd) | [excalidraw](roadmap-overview.excalidraw) | - |

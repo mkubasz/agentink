@@ -22,20 +22,31 @@ import (
 
 // Mission and batched-round event types in the agents context (ADR 0013).
 const (
-	EventBatchConfirmed   = "AnswerBatchConfirmed"
-	EventMissionQueued    = "MissionQueued"
-	EventMissionLaunching = "MissionLaunching"
-	EventMissionRunning   = "MissionRunning"
-	EventMissionFinished  = "MissionFinished"
-	EventMissionFailed    = "MissionFailed"
-	EventMissionStopped   = "MissionStopped"
-	EventMissionReopened  = "MissionReopened"
-	EventMissionRequeued  = "MissionRequeued"
+	EventBatchConfirmed      = "AnswerBatchConfirmed"
+	EventQuestionWithdrawn   = "QuestionWithdrawn"
+	EventMissionQueued       = "MissionQueued"
+	EventMissionLaunching    = "MissionLaunching"
+	EventMissionRunning      = "MissionRunning"
+	EventMissionFinished     = "MissionFinished"
+	EventMissionFailed       = "MissionFailed"
+	EventMissionStopped      = "MissionStopped"
+	EventMissionReopened     = "MissionReopened"
+	EventMissionRequeued     = "MissionRequeued"
+	EventMissionPrepStarted  = "MissionPrepStarted"
+	EventMissionPrepFinished = "MissionPrepFinished"
+	EventMissionPrepFailed   = "MissionPrepFailed"
 	// EventMissionEndConfirmed frees the folder of a mission whose agent might still
 	// have run when the mission ended.
 	EventMissionEndConfirmed = "MissionEndConfirmed"
 	// EventMissionWorktreeRemoved says that the mission's own directory is gone.
 	EventMissionWorktreeRemoved = "MissionWorktreeRemoved"
+)
+
+// Two-stage read-only pre-clarification states (ADR 0077).
+const (
+	PrepStatePreClarifying = "pre_clarifying"
+	PrepStateReady         = "ready"
+	PrepStateFailed        = "failed"
 )
 
 // Who confirmed the end of a mission's agent.
@@ -112,16 +123,44 @@ type QueuedData struct {
 	SkipPermissions bool      `json:"skip_permissions,omitempty"`
 	// Restorable: everything that its launch needs is here, so a hub that was
 	// restarted can go on with it.
-	Restorable bool `json:"restorable,omitempty"`
+	Restorable bool       `json:"restorable,omitempty"`
+	DependsOn  []string   `json:"depends_on,omitempty"`
+	NotBefore  *time.Time `json:"not_before,omitempty"`
+	PreClarify bool       `json:"pre_clarify,omitempty"`
+	AutoExit   bool       `json:"auto_exit,omitempty"`
 }
 
 // RequeuedData is the payload of MissionRequeued: what the owner said about
 // a mission that waits. It keeps its place in the queue.
 type RequeuedData struct {
-	MissionID   string    `json:"mission_id"`
-	ShareFolder bool      `json:"share_folder,omitempty"`
-	Worktree    *Worktree `json:"worktree,omitempty"`
-	Cwd         string    `json:"cwd,omitempty"` // in the worktree
+	MissionID      string     `json:"mission_id"`
+	ShareFolder    bool       `json:"share_folder,omitempty"`
+	Worktree       *Worktree  `json:"worktree,omitempty"`
+	Cwd            string     `json:"cwd,omitempty"` // in the worktree
+	NotBefore      *time.Time `json:"not_before,omitempty"`
+	ClearNotBefore bool       `json:"clear_not_before,omitempty"`
+	RetryPrep      bool       `json:"retry_prep,omitempty"`
+}
+
+// PrepStartedData is the payload of MissionPrepStarted.
+type PrepStartedData struct {
+	MissionID string `json:"mission_id"`
+	RoundID   string `json:"round_id"`
+}
+
+// PrepFinishedData is the payload of MissionPrepFinished.
+type PrepFinishedData struct {
+	MissionID   string   `json:"mission_id"`
+	RoundID     string   `json:"round_id"`
+	Summary     string   `json:"summary,omitempty"`
+	QuestionIDs []string `json:"question_ids,omitempty"`
+}
+
+// PrepFailedData is the payload of MissionPrepFailed.
+type PrepFailedData struct {
+	MissionID string `json:"mission_id"`
+	RoundID   string `json:"round_id,omitempty"`
+	Reason    string `json:"reason"`
 }
 
 // LaunchingData is the payload of MissionLaunching.
@@ -361,6 +400,19 @@ func (m *Missions) Apply(e eventlog.Envelope) error {
 	case activity.EventMissionStateChanged:
 		return m.applyStateChanged(e)
 	default:
+		return m.applyPrepEvent(e)
+	}
+}
+
+func (m *Missions) applyPrepEvent(e eventlog.Envelope) error {
+	switch e.Type {
+	case EventMissionPrepStarted:
+		return m.applyPrepStarted(e)
+	case EventMissionPrepFinished:
+		return m.applyPrepFinished(e)
+	case EventMissionPrepFailed:
+		return m.applyPrepFailed(e)
+	default:
 		return nil
 	}
 }
@@ -379,6 +431,14 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 	proj := d.Project
 	if proj == "" && e.Project != GlobalMissionProject {
 		proj = e.Project
+	}
+
+	var notBefore *time.Time
+
+	if d.NotBefore != nil {
+		t := d.NotBefore.UTC()
+		notBefore = &t
+		d.NotBefore = &t
 	}
 
 	view := api.MissionView{
@@ -400,6 +460,10 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 		Host:           d.Host,
 		Origin:         d.Origin,
 		Worktree:       d.Worktree.view(),
+		DependsOn:      slices.Clone(d.DependsOn),
+		NotBefore:      notBefore,
+		PreClarify:     d.PreClarify,
+		AutoExit:       d.AutoExit,
 		CreatedAt:      e.At,
 		UpdatedAt:      e.At,
 	}
@@ -504,11 +568,92 @@ func (m *Missions) applyRequeued(e eventlog.Envelope) error {
 			view.Worktree, view.Cwd = d.Worktree.view(), d.Cwd
 		}
 
+		switch {
+		case d.ClearNotBefore:
+			view.NotBefore = nil
+		case d.NotBefore != nil:
+			t := d.NotBefore.UTC()
+			view.NotBefore = &t
+		}
+
+		if d.RetryPrep && view.PrepState == PrepStateFailed {
+			view.PrepState = ""
+			view.PrepError = ""
+		}
+
 		m.byID[id] = view
 	}
 
 	if order, ok := m.waiting[id]; ok {
 		m.waiting[id] = order.Requeued(d)
+	}
+
+	return nil
+}
+
+func (m *Missions) applyPrepStarted(e eventlog.Envelope) error {
+	var d PrepStartedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
+	}
+
+	id := cmp.Or(d.MissionID, missionID(e.Subject))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if view, ok := m.byID[id]; ok && view.Status == MissionStatusQueued {
+		view.PrepState = PrepStatePreClarifying
+		view.PrepRoundID = d.RoundID
+		view.PrepQuestionIDs = nil
+		view.PrepError = ""
+		view.UpdatedAt = e.At
+		m.byID[id] = view
+	}
+
+	return nil
+}
+
+func (m *Missions) applyPrepFinished(e eventlog.Envelope) error {
+	var d PrepFinishedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
+	}
+
+	id := cmp.Or(d.MissionID, missionID(e.Subject))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if view, ok := m.byID[id]; ok && view.Status == MissionStatusQueued {
+		view.PrepState = PrepStateReady
+		view.PrepRoundID = cmp.Or(d.RoundID, view.PrepRoundID)
+		view.PrepQuestionIDs = slices.Clone(d.QuestionIDs)
+		view.PrepError = ""
+		view.UpdatedAt = e.At
+		m.byID[id] = view
+	}
+
+	return nil
+}
+
+func (m *Missions) applyPrepFailed(e eventlog.Envelope) error {
+	var d PrepFailedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
+	}
+
+	id := cmp.Or(d.MissionID, missionID(e.Subject))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if view, ok := m.byID[id]; ok && view.Status == MissionStatusQueued {
+		view.PrepState = PrepStateFailed
+		view.PrepRoundID = cmp.Or(d.RoundID, view.PrepRoundID)
+		view.PrepError = d.Reason
+		view.UpdatedAt = e.At
+		m.byID[id] = view
 	}
 
 	return nil
@@ -1250,7 +1395,14 @@ func cloneMissionView(v api.MissionView) api.MissionView {
 	v.Handle = cloneStringMap(v.Handle)
 	v.SkillItems = append([]api.SkillPreviewItem(nil), v.SkillItems...)
 	v.HostSkipped = slices.Clone(v.HostSkipped)
+	v.DependsOn = slices.Clone(v.DependsOn)
+	v.PrepQuestionIDs = slices.Clone(v.PrepQuestionIDs)
 	v.PendingPermissions = activity.ClonePendingPermissions(v.PendingPermissions)
+
+	if v.NotBefore != nil {
+		t := *v.NotBefore
+		v.NotBefore = &t
+	}
 
 	if v.Worktree != nil {
 		w := *v.Worktree

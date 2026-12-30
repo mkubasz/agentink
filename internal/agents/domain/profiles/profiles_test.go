@@ -176,3 +176,71 @@ func TestProfiles_DefaultPi(t *testing.T) {
 		t.Fatalf("effort none on pi err = %v, want ErrForbiddenFlag", err)
 	}
 }
+
+const testSkipPermFlag = "--dangerously-skip-permissions"
+
+func TestBuildCommandWithOptions_AutoExitAndPrepArgs(t *testing.T) {
+	t.Parallel()
+
+	cat := profiles.DefaultProfilesCatalog()
+
+	assertAutoExitModes(t, cat)
+	assertPrepModes(t, cat)
+
+	preamble := profiles.MissionProtocolPreamble(profiles.MissionProtocolContext{ProjectSlug: "demo", Cwd: "/tmp/demo"})
+	if !strings.Contains(preamble, "agentink-cli mission finish") {
+		t.Fatalf("MissionProtocolPreamble missing finish guidance:\n%s", preamble)
+	}
+}
+
+func assertAutoExitModes(t *testing.T, cat *profiles.Catalog) {
+	t.Helper()
+
+	for _, id := range []string{"agy", "claude"} {
+		if _, _, _, err := cat.BuildCommandWithOptions(id, "", "", "run unattended", profiles.CommandOptions{
+			AutoExit: true, SkipPermissions: false,
+		}); !errors.Is(err, runtime.ErrAutoExitRequiresSkipPermissions) {
+			t.Fatalf("%s auto_exit without skip_permissions err = %v, want ErrAutoExitRequiresSkipPermissions", id, err)
+		}
+	}
+
+	assertArgvContains(t, cat, "agy", "run unattended", profiles.CommandOptions{AutoExit: true, SkipPermissions: true},
+		[]string{testSkipPermFlag, "--print=run unattended"}, []string{"--prompt-interactive=run unattended"})
+	assertArgvContains(t, cat, "claude", "run unattended", profiles.CommandOptions{AutoExit: true, SkipPermissions: true},
+		[]string{"-p", testSkipPermFlag}, nil)
+	assertArgvContains(t, cat, "pi", "run unattended", profiles.CommandOptions{AutoExit: true, SkipPermissions: false},
+		[]string{"-p"}, []string{testSkipPermFlag})
+}
+
+func assertPrepModes(t *testing.T, cat *profiles.Catalog) {
+	t.Helper()
+
+	assertArgvContains(t, cat, "agy", "prep prompt", profiles.CommandOptions{PreClarify: true, SkipPermissions: true},
+		[]string{"--mode", "plan", "--output-format", "text", "--print=prep prompt"}, []string{testSkipPermFlag})
+	assertArgvContains(t, cat, "claude", "prep prompt", profiles.CommandOptions{PreClarify: true, SkipPermissions: true},
+		[]string{"-p", "--no-session-persistence", "--permission-mode", "plan", "--permission-prompts", "none", "--disallowedTools", "Edit,Write,NotebookEdit,Bash", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`},
+		[]string{testSkipPermFlag})
+	assertArgvContains(t, cat, "pi", "prep prompt", profiles.CommandOptions{PreClarify: true},
+		[]string{"--no-session", "--tools", "read,grep,find,ls", "-p", "prep prompt"}, []string{testSkipPermFlag})
+}
+
+func assertArgvContains(t *testing.T, cat *profiles.Catalog, id, prompt string, opts profiles.CommandOptions, want, forbid []string) {
+	t.Helper()
+
+	_, argv, _, err := cat.BuildCommandWithOptions(id, "", "", prompt, opts)
+	if err != nil {
+		t.Fatalf("%s BuildCommandWithOptions: %v", id, err)
+	}
+
+	for _, w := range want {
+		if !slices.Contains(argv, w) {
+			t.Fatalf("%s argv missing %q: %v", id, w, argv)
+		}
+	}
+
+	for _, f := range forbid {
+		if slices.Contains(argv, f) {
+			t.Fatalf("%s argv must not contain %q: %v", id, f, argv)
+		}
+	}
+}

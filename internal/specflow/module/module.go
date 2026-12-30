@@ -49,10 +49,11 @@ type Questions interface {
 // Deps is what specflow needs from the rest of the hub. Each field is the
 // narrowest thing the module uses, so tests pass fakes.
 type Deps struct {
-	Bus       Publisher
-	Projects  Projects
-	Index     syncworkspace.IndexSink
-	Questions Questions
+	Bus             Publisher
+	Projects        Projects
+	Index           syncworkspace.IndexSink
+	Questions       Questions
+	MissionsOverlay syncworkspace.MissionsOverlay
 	// Ask puts waiver questions into the owner's inbox (ADR 0074).
 	Ask recordcheck.Questions
 	// Store is the spec and plan read model. The hub owns it because the inbox
@@ -110,7 +111,7 @@ func New(d Deps) *Module {
 	}
 
 	m.library = workflowkit.NewWorkflowLibrary(d.WorkflowDir)
-	m.scanner = syncworkspace.New(d.Projects, m.store, d.Index, d.Questions).WithLogger(d.Logger)
+	m.scanner = syncworkspace.New(d.Projects, m.store, d.Index, d.Questions).WithLogger(d.Logger).WithMissionsOverlay(d.MissionsOverlay)
 	m.workflow = manageworkflow.New(d.Projects, m.library, m.scanner, d.Bus, nil)
 	m.plans = manageplan.New(d.Projects, m.store, d.Index, manageplan.WithOnChanged(d.OnChanged))
 	m.move = movespec.New(d.Bus, d.Projects, m.store, d.Index, nil, movespec.WithCriticalQuestions(d.Questions), movespec.WithChecks(m.checks))

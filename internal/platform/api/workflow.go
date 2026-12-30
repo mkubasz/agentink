@@ -61,15 +61,23 @@ type WorkflowChecks struct {
 	Exempt []string `json:"exempt,omitempty"`
 }
 
+// WorkflowModelTier specifies recommended model and reasoning effort for one workflow level.
+type WorkflowModelTier struct {
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
+}
+
 // WorkflowStageContent holds rich human/agent text for one workflow stage in spec-flow.yaml.
 type WorkflowStageContent struct {
-	ID              string   `json:"id"`
-	Title           string   `json:"title,omitempty"`
-	Description     string   `json:"description,omitempty"`
-	Prompt          string   `json:"prompt,omitempty"`
-	ClarifyGuidance string   `json:"clarify_guidance,omitempty"`
-	CriticGuidance  string   `json:"critic_guidance,omitempty"`
-	Deliverables    []string `json:"deliverables,omitempty"`
+	ID                  string                       `json:"id"`
+	Title               string                       `json:"title,omitempty"`
+	Description         string                       `json:"description,omitempty"`
+	Prompt              string                       `json:"prompt,omitempty"`
+	SessionInstructions string                       `json:"session_instructions,omitempty"`
+	ClarifyGuidance     string                       `json:"clarify_guidance,omitempty"`
+	CriticGuidance      string                       `json:"critic_guidance,omitempty"`
+	Deliverables        []string                     `json:"deliverables,omitempty"`
+	ModelMatrix         map[string]WorkflowModelTier `json:"model_matrix,omitempty"`
 }
 
 // WorkflowContent holds editable textual content, descriptions, rules, and actor

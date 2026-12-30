@@ -54,6 +54,10 @@ func (f fakeDispatch) HandleSendInput(w http.ResponseWriter, r *http.Request) {
 
 func (f fakeDispatch) HandleStop(w http.ResponseWriter, r *http.Request) { f.c.handler("stop")(w, r) }
 
+func (f fakeDispatch) HandleFinish(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("finish")(w, r)
+}
+
 func (f fakeDispatch) HandleReopen(w http.ResponseWriter, r *http.Request) {
 	f.c.handler("reopen")(w, r)
 }
@@ -149,7 +153,7 @@ func TestModule_SocketRoutesHaveNoGuardAndRegister(t *testing.T) {
 	for _, p := range []string{
 		"/v1/missions/preview", "/v1/missions", "/v1/missions/register", "/v1/projects/p/missions/preview",
 		"/v1/projects/p/missions", "/v1/missions/m/focus", "/v1/missions/m/input", "/v1/missions/m/stop",
-		"/v1/missions/m/reopen", "/v1/missions/m/requeue", "/v1/missions/m/release",
+		"/v1/missions/m/finish", "/v1/missions/m/reopen", "/v1/missions/m/requeue", "/v1/missions/m/release",
 		"/v1/missions/m/push/release", "/v1/missions/m/push/drop",
 	} {
 		if got := serve(mux, http.MethodPost, p); got != http.StatusNoContent {
@@ -171,7 +175,7 @@ func TestModule_WebRoutesAreGuardedAndOmitRegister(t *testing.T) {
 
 	guarded := []string{
 		"/v1/missions/preview", "/v1/missions", "/v1/projects/p/missions/preview", "/v1/projects/p/missions",
-		"/v1/missions/m/focus", "/v1/missions/m/input", "/v1/missions/m/stop", "/v1/missions/m/reopen",
+		"/v1/missions/m/focus", "/v1/missions/m/input", "/v1/missions/m/stop", "/v1/missions/m/finish", "/v1/missions/m/reopen",
 		"/v1/missions/m/requeue", "/v1/missions/m/release", "/v1/missions/m/push/release", "/v1/missions/m/push/drop",
 	}
 	for _, p := range guarded {

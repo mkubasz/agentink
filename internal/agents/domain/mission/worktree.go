@@ -64,6 +64,14 @@ func (d QueuedData) Requeued(r RequeuedData) QueuedData {
 		d.Worktree, d.Cwd = r.Worktree, r.Cwd
 	}
 
+	switch {
+	case r.ClearNotBefore:
+		d.NotBefore = nil
+	case r.NotBefore != nil:
+		t := r.NotBefore.UTC()
+		d.NotBefore = &t
+	}
+
 	return d
 }
 
@@ -116,6 +124,7 @@ func (m *Missions) applyWorktreeRemoved(e eventlog.Envelope) error {
 const (
 	KeptForLiveMission    = "live"
 	KeptForUnconfirmedEnd = "end_unconfirmed"
+	KeptForDependent      = "dependent"
 	KeptForUncommitted    = "uncommitted"
 	KeptForUntracked      = "untracked"
 	KeptForUnmerged       = "unmerged"
@@ -131,7 +140,8 @@ func (e *WorktreeKeptError) Error() string {
 
 // WorktreeContents is what would be lost with a mission's own directory.
 type WorktreeContents struct {
-	Working []api.MissionView // the live missions in it, and those whose end nobody confirmed
+	Working    []api.MissionView // the live missions in it, and those whose end nobody confirmed
+	Dependents []string          // queued or launching missions that depend on this mission's branch
 
 	Uncommitted, Untracked, Unmerged int
 
@@ -150,6 +160,10 @@ func DecideWorktreeRemoval(has WorktreeContents, confirmed []string) error {
 		}
 
 		kept.Reasons = append(kept.Reasons, api.WorktreeReason{Reason: reason, MissionID: m.MissionID})
+	}
+
+	for _, depID := range has.Dependents {
+		kept.Reasons = append(kept.Reasons, api.WorktreeReason{Reason: KeptForDependent, MissionID: depID})
 	}
 
 	for _, work := range []api.WorktreeReason{

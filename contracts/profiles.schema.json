@@ -45,6 +45,40 @@
           "prompt_flag_equals": {
             "type": "boolean"
           },
+          "auto_exit_args": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "description": "Extra CLI flags used when launching in opt-in auto_exit mode."
+          },
+          "auto_exit_prompt_flag": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Optional prompt flag override for auto_exit mode (e.g. --print)."
+          },
+          "auto_exit_prompt_flag_equals": {
+            "type": "boolean"
+          },
+          "prep_args": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "description": "Read-only CLI flags used during two-stage pre-clarification."
+          },
+          "prep_prompt_flag": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Optional prompt flag override for read-only pre-clarification."
+          },
+          "prep_prompt_flag_equals": {
+            "type": "boolean"
+          },
           "model_flag": {
             "type": "string",
             "maxLength": 64

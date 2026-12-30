@@ -32,6 +32,7 @@ type Dispatcher interface {
 	HandleFocus(http.ResponseWriter, *http.Request)
 	HandleSendInput(http.ResponseWriter, *http.Request)
 	HandleStop(http.ResponseWriter, *http.Request)
+	HandleFinish(http.ResponseWriter, *http.Request)
 	HandleReopen(http.ResponseWriter, *http.Request)
 	HandleRequeue(http.ResponseWriter, *http.Request)
 	HandleRelease(http.ResponseWriter, *http.Request)

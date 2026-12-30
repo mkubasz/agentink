@@ -32,6 +32,12 @@ type QuestionsReader interface {
 	OpenCountsBySpec() map[string]int
 }
 
+// MissionsOverlay attaches active linked-mission overlays to spec cards and detail views (ADR 0077).
+type MissionsOverlay interface {
+	Overlays() map[string]api.SpecMissionOverlay
+	OverlayFor(project, specID string) *api.SpecMissionOverlay
+}
+
 // IndexSink persists and queries scanned workspace records in DuckDB.
 type IndexSink interface {
 	ReplaceWorkspace(ctx context.Context, project string, specs []duckindex.SpecRecord, plans []duckindex.PlanRecord) error
@@ -47,6 +53,7 @@ type Scanner struct {
 	store    *domain.Store
 	index    IndexSink
 	qreader  QuestionsReader
+	overlays MissionsOverlay
 	logger   *slog.Logger
 }
 
@@ -66,6 +73,13 @@ func (s *Scanner) WithLogger(logger *slog.Logger) *Scanner {
 	if logger != nil {
 		s.logger = logger
 	}
+
+	return s
+}
+
+// WithMissionsOverlay attaches the active linked-mission overlay reader (ADR 0077).
+func (s *Scanner) WithMissionsOverlay(o MissionsOverlay) *Scanner {
+	s.overlays = o
 
 	return s
 }
@@ -233,6 +247,10 @@ func (s *Scanner) buildDetail(proj api.Project, sp domain.ParsedSpec) api.SpecDe
 		detail.OpenQuestions = open
 	}
 
+	if s.overlays != nil {
+		detail.MissionOverlay = s.overlays.OverlayFor(proj.Slug, sp.Summary.ID)
+	}
+
 	return detail
 }
 
@@ -256,6 +274,16 @@ func (s *Scanner) HandleListSpecs(w http.ResponseWriter, r *http.Request) {
 		counts := s.qreader.OpenCountsBySpec()
 		for i := range rows {
 			rows[i].OpenQuestions = counts[rows[i].Project+"/"+rows[i].ID]
+		}
+	}
+
+	if s.overlays != nil {
+		overlays := s.overlays.Overlays()
+		for i := range rows {
+			if ov, ok := overlays[rows[i].Project+"/"+rows[i].ID]; ok {
+				copyOv := ov
+				rows[i].MissionOverlay = &copyOv
+			}
 		}
 	}
 

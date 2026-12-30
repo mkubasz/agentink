@@ -28,6 +28,7 @@ type Agent interface {
 	SendInput(ctx context.Context, missionID string, req api.SendMissionInputRequest) (api.SendMissionInputResponse, error)
 	Reopen(ctx context.Context, missionID string, req api.ReopenMissionRequest) (api.MissionView, error)
 	Stop(ctx context.Context, missionID string) (api.MissionView, error)
+	Finish(ctx context.Context, missionID string) (api.MissionView, error)
 	// FolderHolder is who keeps the agent of an ended mission from starting.
 	FolderHolder(missionID string) (mission.Holder, bool)
 }
@@ -187,15 +188,39 @@ func (h *Handler) Finish(ctx context.Context, cmd Finish) (api.FinishReviewRespo
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 		defer cancel()
 
-		if err := h.stop(stopCtx, cmd.MissionID); err != nil {
-			h.logger.WarnContext(ctx, "accepted mission was not stopped", "mission_id", cmd.MissionID, "err", err)
-			resp.CloseError = redact.Reason(err.Error())
+		var closeErr error
+		if m.Host == "" && m.Status == mission.MissionStatusRunning {
+			closeErr = h.finish(stopCtx, cmd.MissionID)
+		} else {
+			closeErr = h.stop(stopCtx, cmd.MissionID)
+		}
+
+		if closeErr != nil {
+			h.logger.WarnContext(ctx, "accepted mission was not closed", "mission_id", cmd.MissionID, "err", closeErr)
+			resp.CloseError = redact.Reason(closeErr.Error())
 		} else {
 			resp.Closed = true
 		}
 	}
 
 	return resp, nil
+}
+
+// finish explicitly completes a local running mission on Review Accept so queued
+// dependents unblock cleanly (ADR 0077).
+func (h *Handler) finish(ctx context.Context, missionID string) error {
+	finished, err := h.agent.Finish(ctx, missionID)
+
+	switch {
+	case err != nil:
+		return err
+	case !mission.IsTerminalMissionStatus(finished.Status):
+		return runtime.ErrHostPending
+	case finished.EndUnconfirmed:
+		return errMayStillRun
+	}
+
+	return nil
 }
 
 // stop is an error also when nobody knows yet whether the agent is gone.

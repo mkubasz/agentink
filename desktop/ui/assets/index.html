@@ -1427,6 +1427,40 @@
           <span id="m-worktree-note" class="mono-meta mission-field-hint" role="status"></span>
         </div>
 
+        <div class="mission-field-pair">
+          <div class="mission-field">
+            <label for="m-spec-id" class="field-label">Spec ID (optional)</label>
+            <input type="text" id="m-spec-id" class="text-input" placeholder="e.g. INK-73" maxlength="64">
+          </div>
+
+          <div class="mission-field">
+            <label for="m-depends-on" class="field-label">Wait for mission (depends_on)</label>
+            <select id="m-depends-on" class="select-compact">
+              <option value="">None (start immediately)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="mission-field-pair">
+          <div class="mission-field">
+            <label for="m-not-before" class="field-label">Start not before (local time)</label>
+            <input type="text" id="m-not-before" class="text-input" placeholder="HH:MM or YYYY-MM-DDTHH:MM" aria-describedby="m-not-before-preview" autocomplete="off">
+            <span id="m-not-before-preview" class="mono-meta mission-field-hint mission-schedule-preview" role="status" hidden></span>
+          </div>
+
+          <div class="mission-field">
+            <span class="field-label">Overnight queue options</span>
+            <label class="mission-perm-toggle" for="m-pre-clarify">
+              <input type="checkbox" id="m-pre-clarify">
+              <span>Pre-clarify read-only before running</span>
+            </label>
+            <label class="mission-perm-toggle" for="m-auto-exit">
+              <input type="checkbox" id="m-auto-exit">
+              <span>Auto-exit on completion (<code>-p</code>)</span>
+            </label>
+          </div>
+        </div>
+
         <div class="mission-field">
           <label for="m-profile" class="field-label">Agent CLI</label>
           <select id="m-profile" class="select-compact">
@@ -1467,7 +1501,8 @@
               <input type="checkbox" id="m-skip-permissions">
               <span>Auto-approve tool permissions (<code>--dangerously-skip-permissions</code>)</span>
             </label>
-            <span class="mono-meta">Skips repetitive confirmation prompts in Claude Code &amp; Antigravity CLI for this mission.</span>
+            <span class="mono-meta">Default OFF (never saved). Skips repetitive confirmation prompts in Claude Code &amp; Antigravity CLI for this mission only.</span>
+            <span id="m-skip-permissions-warning" class="mono-meta mission-perm-warning" role="status" hidden></span>
           </div>
 
           <div class="mission-grid">

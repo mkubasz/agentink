@@ -18,7 +18,7 @@ registerHooks({
   },
 });
 
-const { worktreeBox, worksInFolder } = await import('../assets/app/mission-worktree.js');
+const { keptView, worktreeBox, worksInFolder } = await import('../assets/app/mission-worktree.js');
 const { createMissionDialogController } = await import('../assets/app/mission-dialog.js');
 
 const LIVE = { mission_id: 'M1', project: 'shop', cwd: '/shop', status: 'running' };
@@ -232,4 +232,16 @@ test('a refusal at the launch is said, and the dialog stays', async (t) => {
   await ctrl.submitMissionLaunch();
   assert.match($('m-form-error').textContent, /committed yet/);
   assert.equal($('m-prompt').value, 'Fix the price');
+});
+
+test('keptView explains dependent mission holding a parent worktree', () => {
+  const dep = { mission_id: 'M-DEP', project: 'shop', status: 'queued', prompt: 'Follow-up task C' };
+  const en = keptView({ reasons: [{ reason: 'dependent', mission_id: 'M-DEP' }] }, [dep], 'en');
+  assert.match(en.reasons[0].text, /Follow-up task C/);
+  assert.match(en.reasons[0].text, /depends/i);
+  assert.equal(en.reasons[0].holder, 'M-DEP');
+
+  const pl = keptView({ reasons: [{ reason: 'dependent', mission_id: 'M-DEP' }] }, [dep], 'pl');
+  assert.match(pl.reasons[0].text, /Follow-up task C/);
+  assert.match(pl.reasons[0].text, /zależy/i);
 });

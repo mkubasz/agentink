@@ -183,9 +183,10 @@ func writeMissionError(w http.ResponseWriter, err error) {
 		errors.Is(err, runtime.ErrMissionAlreadyActive), errors.Is(err, runtime.ErrMissionTerminal),
 		errors.Is(err, runtime.ErrMissionNotWaiting), errors.Is(err, runtime.ErrEndUnconfirmed),
 		errors.Is(err, runtime.ErrEndConfirmed), errors.Is(err, runtime.ErrLaunchUnanswered),
-		errors.Is(err, mission.ErrWorktreeMissing), hostlaunch.Conflict(err):
+		errors.Is(err, mission.ErrWorktreeMissing), errors.Is(err, mission.ErrPrepNotFailed), hostlaunch.Conflict(err):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, mission.ErrWorktreeForSpec), errors.Is(err, mission.ErrWorktreeOnMachine),
+		errors.Is(err, mission.ErrDependentRequiresWorktree), errors.Is(err, mission.ErrHostQueueUnsupported),
 		errors.Is(err, gitworktree.ErrNotARepository), errors.Is(err, gitworktree.ErrNoCommit):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, err)
 	case errors.Is(err, runtime.ErrRuntimeUnavailable):
@@ -194,7 +195,8 @@ func writeMissionError(w http.ResponseWriter, err error) {
 		errors.Is(err, runtime.ErrBadIdempotencyKey), errors.Is(err, runtime.ErrUnknownProfile),
 		errors.Is(err, runtime.ErrForbiddenFlag), errors.Is(err, runtime.ErrInvalidCwd),
 		errors.Is(err, runtime.ErrBadTarget), errors.Is(err, runtime.ErrNoTarget),
-		errors.Is(err, runtime.ErrEmptyRequeue):
+		errors.Is(err, runtime.ErrEmptyRequeue), errors.Is(err, mission.ErrInvalidDependency),
+		errors.Is(err, mission.ErrBadSchedule), errors.Is(err, mission.ErrAutoExitRequiresSkipPermissions):
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 	default:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)

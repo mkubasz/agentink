@@ -21,9 +21,13 @@ MissionReopened
 MissionRequeued
 MissionEndConfirmed
 MissionWorktreeRemoved
+MissionPrepStarted
+MissionPrepFinished
+MissionPrepFailed
 MissionStateChanged
 MissionRuntimeUpdated
 MissionBranchChanged
+WorkflowUpdated
 ReviewCommentPut
 ReviewCommentRemoved
 ReviewFinished

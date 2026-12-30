@@ -36,37 +36,153 @@ function defaultEditableWorkflow() {
   };
 }
 
-function buildYAMLScaffold(wf) {
-  const lines = [
-    'version: 1',
-    `id: ${wf.id || 'custom-flow'}`,
-    `name: ${JSON.stringify(wf.label || wf.id || 'Custom Flow')}`,
-  ];
-  if (wf.description) {
-    lines.push(`description: ${JSON.stringify(wf.description)}`);
+const MODEL_MATRIX_LEVELS = ['light', 'medium', 'high'];
+
+function formatYAMLScalarValue(val) {
+  const s = String(val ?? '').trim();
+  if (!s) return '""';
+  const lower = s.toLowerCase();
+  if (['true', 'false', 'null', 'yes', 'no', '~'].includes(lower) || /[:#[\]{}"'|>!&*?%\n\r\t]/.test(s) || /^[-@`]/.test(s)) {
+    return JSON.stringify(s);
   }
-  lines.push(
-    'overview: |',
-    `  Declarative workflow for ${wf.label || wf.id || 'this project'}.`,
-    '  Route owner decisions through `agentink-cli ask --round-id <id>`.',
-    'rules:',
-    '  - "Ask clarifying/decision questions via agentink-cli ask --round-id <id> (recommended first)."',
-    '  - "Record observed command outputs before moving cards to terminal stages."',
-    'stages:',
-  );
-  for (const st of wf.stages || []) {
-    lines.push(`  - id: ${st.id}`);
-    lines.push(`    title: ${JSON.stringify(st.label || st.id)}`);
-    if (st.description) {
-      lines.push(`    description: ${JSON.stringify(st.description)}`);
+  return s;
+}
+
+function appendYAMLBlock(lines, indent, key, val) {
+  const cleaned = String(val ?? '').replace(/\r\n/g, '\n').replace(/\n+$/, '');
+  if (!cleaned) return;
+  if (cleaned.includes('\n') || cleaned.length > 100) {
+    lines.push(`${indent}${key}: |`);
+    for (const part of cleaned.split('\n')) {
+      lines.push(part === '' ? '' : `${indent}  ${part}`);
     }
-    const hint = st.prompt_hint || `Execute stage ${st.label || st.id} with cited evidence (path:line).`;
-    lines.push('    prompt: |');
-    for (const part of String(hint).split('\n')) {
-      lines.push(`      ${part}`);
+    return;
+  }
+  lines.push(`${indent}${key}: ${formatYAMLScalarValue(cleaned)}`);
+}
+
+function appendYAMLModelMatrix(lines, indent, matrix) {
+  if (!matrix || typeof matrix !== 'object') return;
+  const levels = MODEL_MATRIX_LEVELS.filter((lv) => {
+    const t = matrix[lv];
+    return t && (String(t.model || '').trim() || String(t.effort || '').trim());
+  });
+  if (levels.length === 0) return;
+  lines.push(`${indent}model_matrix:`);
+  for (const lv of levels) {
+    const tier = matrix[lv];
+    lines.push(`${indent}  ${lv}:`);
+    if (String(tier.model || '').trim()) {
+      lines.push(`${indent}    model: ${formatYAMLScalarValue(tier.model)}`);
+    }
+    if (String(tier.effort || '').trim()) {
+      lines.push(`${indent}    effort: ${formatYAMLScalarValue(tier.effort)}`);
+    }
+  }
+}
+
+function buildYAMLScaffold(wf, content = null) {
+  const stageContentById = new Map();
+  for (const sc of content?.stages || []) {
+    if (sc?.id) stageContentById.set(sc.id, sc);
+  }
+
+  const lines = [
+    `version: ${content?.version > 0 ? content.version : 1}`,
+    `id: ${wf.id || 'custom-flow'}`,
+    `name: ${JSON.stringify(content?.name || wf.label || wf.id || 'Custom Flow')}`,
+  ];
+  const desc = content?.description || wf.description;
+  if (desc) {
+    appendYAMLBlock(lines, '', 'description', desc);
+  }
+  const overview = content?.overview || `Declarative workflow for ${wf.label || wf.id || 'this project'}.\nRoute owner decisions through \`agentink-cli ask --round-id <id>\`.`;
+  appendYAMLBlock(lines, '', 'overview', overview);
+
+  const rules = Array.isArray(content?.rules) && content.rules.length > 0
+    ? content.rules
+    : [
+        'Ask clarifying/decision questions via agentink-cli ask --round-id <id> (recommended first).',
+        'Record observed command outputs before moving cards to terminal stages.',
+      ];
+  lines.push('rules:');
+  for (const r of rules) {
+    if (String(r || '').trim()) lines.push(`  - ${formatYAMLScalarValue(r)}`);
+  }
+
+  if (Array.isArray(content?.practices) && content.practices.length > 0) {
+    lines.push('practices:');
+    for (const p of content.practices) {
+      if (String(p || '').trim()) lines.push(`  - ${formatYAMLScalarValue(p)}`);
+    }
+  }
+
+  lines.push('stages:');
+  for (const st of wf.stages || []) {
+    const sc = stageContentById.get(st.id) || {};
+    lines.push(`  - id: ${st.id}`);
+    lines.push(`    title: ${JSON.stringify(sc.title || st.label || st.id)}`);
+    if (sc.description || st.description) {
+      appendYAMLBlock(lines, '    ', 'description', sc.description || st.description);
+    }
+    const hint = sc.prompt || st.prompt_hint || `Execute stage ${st.label || st.id} with cited evidence (path:line).`;
+    appendYAMLBlock(lines, '    ', 'prompt', hint);
+    if (sc.session_instructions) {
+      appendYAMLBlock(lines, '    ', 'session_instructions', sc.session_instructions);
+    }
+    if (sc.clarify_guidance) {
+      appendYAMLBlock(lines, '    ', 'clarify_guidance', sc.clarify_guidance);
+    }
+    if (sc.critic_guidance) {
+      appendYAMLBlock(lines, '    ', 'critic_guidance', sc.critic_guidance);
+    }
+    if (Array.isArray(sc.deliverables) && sc.deliverables.length > 0) {
+      lines.push('    deliverables:');
+      for (const d of sc.deliverables) {
+        if (String(d || '').trim()) lines.push(`      - ${formatYAMLScalarValue(d)}`);
+      }
+    }
+    if (sc.model_matrix) {
+      appendYAMLModelMatrix(lines, '    ', sc.model_matrix);
     }
   }
   return `${lines.join('\n')}\n`;
+}
+
+function mergePresetWithProjectRules(currentWorkflow, presetDefinition) {
+  const next = deepClone(presetDefinition);
+  if (currentWorkflow?.checks && !next.checks) {
+    next.checks = deepClone(currentWorkflow.checks);
+  }
+
+  const prevTransitions = Array.isArray(currentWorkflow?.transitions) ? currentWorkflow.transitions : [];
+  if (prevTransitions.length > 0) {
+    const validStageIds = new Set((next.stages || []).map((st) => st.id));
+    const keptPrev = prevTransitions.filter(
+      (tr) => tr && (tr.from === '*' || validStageIds.has(tr.from)) && validStageIds.has(tr.to),
+    );
+    if (keptPrev.length > 0) {
+      const merged = [];
+      const seen = new Set();
+      for (const tr of keptPrev) {
+        const key = `${tr.from}->${tr.to}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(deepClone(tr));
+        }
+      }
+      for (const tr of next.transitions || []) {
+        const key = `${tr.from}->${tr.to}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(deepClone(tr));
+        }
+      }
+      next.transitions = merged;
+    }
+  }
+
+  return next;
 }
 
 export function createWorkflowEditorController(ctx) {
@@ -86,7 +202,10 @@ export function createWorkflowEditorController(ctx) {
     selectedPresetId: '',
     workflow: defaultEditableWorkflow(),
     rawJSON: '',
+    content: null,
     contentYAML: '',
+    hasCustomContent: false,
+    contentYAMLDirty: false,
     jsonError: '',
     statusMsg: '',
     statusKind: 'info',
@@ -100,7 +219,8 @@ export function createWorkflowEditorController(ctx) {
 
   function getDialog() {
     const dlg = document.getElementById('workflow-studio-dialog');
-    if (dlg && !backdropFallbackWired && !('closedBy' in HTMLDialogElement.prototype)) {
+    const supportsClosedBy = typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+    if (dlg && !backdropFallbackWired && !supportsClosedBy) {
       backdropFallbackWired = true;
       dlg.addEventListener('click', (event) => {
         if (event.target !== dlg) return;
@@ -160,7 +280,10 @@ export function createWorkflowEditorController(ctx) {
           editor.workflow = deepClone(res.definition);
           syncRawFromWorkflow();
         }
-        editor.contentYAML = res?.content_yaml || buildYAMLScaffold(editor.workflow);
+        editor.hasCustomContent = Boolean(res?.has_custom_content);
+        editor.contentYAMLDirty = false;
+        editor.content = editor.hasCustomContent && res?.content ? deepClone(res.content) : null;
+        editor.contentYAML = editor.hasCustomContent ? (res?.content_yaml || '') : '';
         editor.statusMsg = res?.error
           ? `Loaded with warning: ${res.error}`
           : res?.source === 'file'
@@ -176,7 +299,10 @@ export function createWorkflowEditorController(ctx) {
     const preset = editor.presets[0];
     if (preset) {
       editor.workflow = deepClone(preset.definition);
-      editor.contentYAML = preset.content_yaml || buildYAMLScaffold(editor.workflow);
+      editor.content = preset.content ? deepClone(preset.content) : null;
+      editor.contentYAML = preset.content_yaml || buildYAMLScaffold(editor.workflow, editor.content);
+      editor.hasCustomContent = false;
+      editor.contentYAMLDirty = false;
       syncRawFromWorkflow();
     }
   }
@@ -199,7 +325,10 @@ export function createWorkflowEditorController(ctx) {
       if (found) {
         editor.selectedPresetId = found.id;
         editor.workflow = deepClone(found.definition);
-        editor.contentYAML = found.content_yaml || buildYAMLScaffold(editor.workflow);
+        editor.content = found.content ? deepClone(found.content) : null;
+        editor.contentYAML = found.content_yaml || buildYAMLScaffold(editor.workflow, editor.content);
+        editor.hasCustomContent = false;
+        editor.contentYAMLDirty = Boolean(found.content_yaml);
         syncRawFromWorkflow();
         editor.statusMsg = `Loaded preset "${found.label}".`;
       } else {
@@ -215,8 +344,13 @@ export function createWorkflowEditorController(ctx) {
     const found = editor.presets.find((p) => p.id === presetId);
     if (!found) return;
     editor.selectedPresetId = found.id;
-    editor.workflow = deepClone(found.definition);
-    editor.contentYAML = found.content_yaml || buildYAMLScaffold(editor.workflow);
+    editor.workflow = mergePresetWithProjectRules(editor.workflow, found.definition);
+    if (found.content) {
+      editor.content = deepClone(found.content);
+    }
+    if (editor.hasCustomContent || editor.contentYAMLDirty) {
+      editor.contentYAML = found.content_yaml || buildYAMLScaffold(editor.workflow, editor.content);
+    }
     syncRawFromWorkflow();
     editor.statusMsg = `Applied preset "${found.label}" to draft (click Save to Project or Save Preset to persist).`;
     editor.statusKind = 'info';
@@ -234,6 +368,7 @@ export function createWorkflowEditorController(ctx) {
       render();
       return;
     }
+    const contentYAMLToSend = editor.hasCustomContent || editor.contentYAMLDirty ? editor.contentYAML : '';
     editor.busy = true;
     render();
     try {
@@ -242,17 +377,20 @@ export function createWorkflowEditorController(ctx) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           definition: editor.workflow,
-          content_yaml: editor.contentYAML,
+          content_yaml: contentYAMLToSend,
         }),
       });
       if (saved?.definition) {
         editor.workflow = deepClone(saved.definition);
         syncRawFromWorkflow();
       }
-      if (saved?.content_yaml) {
-        editor.contentYAML = saved.content_yaml;
-      }
-      editor.statusMsg = `Saved .agentink/workflow.json & .agentink/spec-flow.yaml for ${editor.projectSlug}. Quest Board refreshed.`;
+      editor.hasCustomContent = Boolean(saved?.has_custom_content);
+      editor.contentYAMLDirty = false;
+      editor.content = editor.hasCustomContent && saved?.content ? deepClone(saved.content) : null;
+      editor.contentYAML = editor.hasCustomContent ? (saved?.content_yaml || '') : '';
+      editor.statusMsg = editor.hasCustomContent
+        ? `Saved .agentink/workflow.json & .agentink/spec-flow.yaml for ${editor.projectSlug}. Quest Board refreshed.`
+        : `Saved .agentink/workflow.json for ${editor.projectSlug}. Quest Board refreshed.`;
       editor.statusKind = 'info';
       showBanner(`Saved custom workflow "${editor.workflow.label || editor.workflow.id}" for ${editor.projectSlug}.`);
       await refreshAll();
@@ -875,9 +1013,10 @@ export function createWorkflowEditorController(ctx) {
       'aria-invalid': 'false',
       onInput: (e) => {
         editor.contentYAML = e.target.value;
+        editor.contentYAMLDirty = true;
       },
     });
-    area.value = editor.contentYAML || buildYAMLScaffold(editor.workflow);
+    area.value = editor.contentYAML || buildYAMLScaffold(editor.workflow, editor.content);
 
     return el(
       'div',
@@ -892,7 +1031,8 @@ export function createWorkflowEditorController(ctx) {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
             onClick: () => {
-              editor.contentYAML = buildYAMLScaffold(editor.workflow);
+              editor.contentYAML = buildYAMLScaffold(editor.workflow, editor.content);
+              editor.contentYAMLDirty = true;
               editor.statusMsg = 'Rebuilt YAML scaffold from current stages.';
               editor.statusKind = 'info';
               render();

@@ -4,7 +4,38 @@
 
 import { setChildren } from '../core/dom.js';
 import { panelText } from '../steward/i18n.js';
+import { formatLocalClock } from './mission-waiting.js';
 import { MOVE_TIMEOUT_MS, refusalLine } from './spec-checks.js';
+
+/** Formats a SpecSummary.mission_overlay into display badges (prepared + state)
+    without touching spec frontmatter status (ADR 0077). */
+export function specOverlayBadge(overlay, lang = currentLang()) {
+  if (!overlay || !overlay.state) return [];
+  const pl = lang === 'pl';
+  const badges = [];
+  if (overlay.prepared) {
+    badges.push({
+      cls: 'pill pill-ok spec-overlay-pill spec-overlay-prepared',
+      label: pl ? 'przygotowane' : 'prepared',
+    });
+  }
+  const clock = overlay.not_before ? formatLocalClock(overlay.not_before) : '';
+  const stateMap = {
+    running: { cls: 'pill pill-agent spec-overlay-pill', label: pl ? 'działa' : 'running' },
+    pre_clarifying: { cls: 'pill pill-agent spec-overlay-pill', label: pl ? 'pre-klaryfikacja' : 'pre-clarifying' },
+    prep_questions: { cls: 'pill pill-warn spec-overlay-pill', label: pl ? 'pytania wstępne' : 'prep Qs' },
+    dependency_blocked: { cls: 'pill pill-blocked spec-overlay-pill', label: pl ? 'zależność zablokowana' : 'dep blocked' },
+    prep_failed: { cls: 'pill pill-blocked spec-overlay-pill', label: pl ? 'błąd przygotowania' : 'prep failed' },
+    scheduled: {
+      cls: 'pill pill-rec spec-overlay-pill',
+      label: clock ? `${pl ? 'zaplanowane' : 'scheduled'} ${clock}` : (pl ? 'zaplanowane' : 'scheduled'),
+    },
+    queued: { cls: 'pill pill-muted spec-overlay-pill', label: pl ? 'w kolejce' : 'queued' },
+  };
+  const item = stateMap[overlay.state];
+  if (item) badges.push(item);
+  return badges;
+}
 
 const PLAN_UPDATES_STORAGE_PREFIX = 'agentink-plan-updates-v1:';
 const PLAN_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -184,6 +215,7 @@ export function createKanbanPlansViews(ctx) {
     renderInlineMarkdown,
     openSpecDialog,
     openQuestionDialog,
+    openMissionDialog,
     askStewardAboutDecision,
   } = ctx;
 
@@ -421,6 +453,28 @@ export function createKanbanPlansViews(ctx) {
         footNodes.push(el('span', { class: 'pill pill-tag' }, `#${t}`));
       }
     }
+    const overlayBadges = specOverlayBadge(sp.mission_overlay);
+    for (const b of overlayBadges) {
+      footNodes.push(el('span', { class: b.cls }, b.label));
+    }
+    const isBacklogUnscheduled = !sp.mission_overlay && (String(sp.column || '').toLowerCase() === 'backlog' || sp.status === 'todo');
+    if (isBacklogUnscheduled && typeof openMissionDialog === 'function') {
+      footNodes.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs spec-card-schedule-btn',
+            onClick: (e) => {
+              e?.stopPropagation?.();
+              const proj = (state.projects ?? []).find((p) => p.slug === sp.project) ?? { slug: sp.project, name: sp.project };
+              openMissionDialog(proj, { specId: sp.id, workflow: 'spec-flow', preClarify: true });
+            },
+          },
+          tx('Schedule', 'Zaplanuj'),
+        ),
+      );
+    }
 
     const topRightBadge =
       sp.status === 'blocked'
@@ -585,6 +639,8 @@ export function createKanbanPlansViews(ctx) {
         m.spec_id === sp.id &&
         (m.status === 'running' || m.status === 'launching' || m.status === 'queued'),
     );
+    const overlay = sp.mission_overlay || null;
+    const overlayBadges = specOverlayBadge(overlay);
     const pct = sp.tasks_total > 0 ? Math.round((sp.tasks_done / sp.tasks_total) * 100) : 0;
     const allowedStatuses = allowedStatusesForStage(wf, currentStage?.id || sp.column, sp.status);
 
@@ -741,15 +797,17 @@ export function createKanbanPlansViews(ctx) {
             )
           : null,
       ),
-      linkedMission
+      linkedMission || overlay
         ? el(
             'div',
             { class: 'peek-section' },
             el(
               'div',
-              { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' } },
-              el('span', { class: 'field-label' }, tx('Active Mission', 'Aktywna misja')),
-              el('span', { class: 'pill pill-ok' }, linkedMission.status),
+              { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+              el('span', { class: 'field-label' }, tx('Linked Mission', 'Powiązana misja')),
+              ...(overlayBadges.length
+                ? overlayBadges.map((b) => el('span', { class: b.cls }, b.label))
+                : [el('span', { class: 'pill pill-ok' }, linkedMission?.status ?? overlay?.state ?? '')]),
             ),
             el(
               'button',
@@ -761,7 +819,24 @@ export function createKanbanPlansViews(ctx) {
               tx('Open in Missions →', 'Otwórz w Misjach →'),
             ),
           )
-        : null,
+        : typeof openMissionDialog === 'function' && sp.status !== 'done'
+          ? el(
+              'div',
+              { class: 'peek-section' },
+              el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-quiet btn-xs',
+                  onClick: () => {
+                    const proj = (state.projects ?? []).find((p) => p.slug === sp.project) ?? { slug: sp.project, name: sp.project };
+                    openMissionDialog(proj, { specId: sp.id, workflow: 'spec-flow', preClarify: true });
+                  },
+                },
+                tx('Schedule Mission…', 'Zaplanuj misję…'),
+              ),
+            )
+          : null,
       openQs.length
         ? el(
             'div',
@@ -1014,6 +1089,7 @@ export function createKanbanPlansViews(ctx) {
                         )
                       : null,
                     sp.status === 'blocked' ? el('span', { class: 'pill pill-blocked' }, tx('blocked', 'zablokowane')) : null,
+                    ...specOverlayBadge(sp.mission_overlay).map((b) => el('span', { class: b.cls }, b.label)),
                     boardUi.props.questions && sp.open_questions > 0
                       ? el('span', { class: 'pill pill-critical' }, `♦ ${sp.open_questions} Q`)
                       : null,

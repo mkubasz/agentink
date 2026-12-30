@@ -20,7 +20,7 @@ const MaxCompactSpecLines = 40
 
 func (c *cli) spec(args []string) error {
 	if len(args) == 0 {
-		return clikit.Usage("spec needs a subcommand: ls, show, new, move, level, log or sync")
+		return clikit.Usage("spec needs a subcommand: ls, show, new, move, level, log, sync or migrate")
 	}
 
 	switch args[0] {
@@ -38,6 +38,8 @@ func (c *cli) spec(args []string) error {
 		return c.specNew(args[1:])
 	case "sync":
 		return c.specSync(args[1:])
+	case "migrate":
+		return c.specMigrate(args[1:])
 	default:
 		return clikit.Usage(fmt.Sprintf("unknown spec subcommand %q", args[0]))
 	}
@@ -93,12 +95,31 @@ func (c *cli) specList(args []string) error {
 				qPart = fmt.Sprintf(" %dQ", s.OpenQuestions)
 			}
 
-			clikit.WriteLinef(&b, "%-8s %-10s %-7s [%d/%d]%s  %s (%s)\n",
-				s.ID, s.Column, s.Status, s.TasksDone, s.TasksTotal, qPart, s.Title, s.Project)
+			mPart := formatMissionOverlayTag(s.MissionOverlay)
+
+			clikit.WriteLinef(&b, "%-8s %-10s %-7s [%d/%d]%s%s  %s (%s)\n",
+				s.ID, s.Column, s.Status, s.TasksDone, s.TasksTotal, qPart, mPart, s.Title, s.Project)
 		}
 
 		return b.String()
 	})
+}
+
+func formatMissionOverlayTag(ov *api.SpecMissionOverlay) string {
+	if ov == nil || ov.State == "" {
+		return ""
+	}
+
+	tag := ov.State
+	if ov.NotBefore != nil && ov.State == "scheduled" {
+		tag += " " + ov.NotBefore.Local().Format("15:04")
+	}
+
+	if ov.Prepared {
+		tag += ",prepared"
+	}
+
+	return " [" + tag + "]"
 }
 
 func (c *cli) specShow(args []string) error {

@@ -336,22 +336,29 @@ func LoadProjectWorkflowBundle(projectRoot string) (api.WorkflowDefinition, stri
 		contentRel = ContentConfigRelPath
 	}
 
-	if strings.TrimSpace(projectRoot) != "" {
-		if raw, ok, readErr := loadProjectContentFile(projectRoot, contentRel); readErr != nil {
-			return wf, source, nil, "", false, readErr
-		} else if ok {
-			parsed, parseErr := ParseWorkflowContentYAML(raw)
-			if parseErr != nil {
-				return wf, source, nil, string(raw), true, parseErr
-			}
-
-			return wf, source, &parsed, string(raw), true, nil
-		}
+	if strings.TrimSpace(projectRoot) == "" {
+		return wf, source, nil, "", false, nil
 	}
 
-	defContent := DefaultContentForWorkflow(wf)
+	raw, ok, readErr := loadProjectContentFile(projectRoot, contentRel)
+	if readErr != nil {
+		return wf, source, nil, "", false, readErr
+	}
 
-	return wf, source, &defContent, RenderWorkflowContentYAML(defContent), false, nil
+	if !ok {
+		return wf, source, nil, "", false, nil
+	}
+
+	parsed, parseErr := ParseWorkflowContentYAML(raw)
+	if parseErr != nil {
+		return wf, source, nil, string(raw), true, parseErr
+	}
+
+	if valErr := ValidateWorkflowContentForDefinition(wf, parsed); valErr != nil {
+		return wf, source, nil, string(raw), true, valErr
+	}
+
+	return wf, source, &parsed, string(raw), true, nil
 }
 
 func loadProjectContentFile(projectRoot, relPath string) ([]byte, bool, error) {
@@ -541,7 +548,7 @@ func safeProjectRelPath(projectRoot, relPath string) (string, bool, error) {
 	}
 
 	candidate := filepath.Join(realRoot, filepath.FromSlash(cleanRel))
-	if st, lerr := os.Lstat(candidate); lerr != nil {
+	if st, lerr := os.Lstat(candidate); lerr != nil { //nolint:gosec // candidate stays under realRoot via cleanRel check above
 		if errors.Is(lerr, os.ErrNotExist) {
 			return candidate, false, nil
 		}
@@ -570,66 +577,104 @@ func SaveProjectWorkflow(projectRoot string, wf api.WorkflowDefinition, contentY
 		return api.WorkflowDefinition{}, nil, "", fmt.Errorf("%w: project root is empty", ErrInvalidWorkflow)
 	}
 
-	rawJSON, err := json.MarshalIndent(wf, "", "  ")
-	if err != nil {
-		return api.WorkflowDefinition{}, nil, "", fmt.Errorf("%w: marshal: %w", ErrInvalidWorkflow, err)
-	}
-
-	cleanWF, err := ValidateAndNormalizeWorkflowJSON(rawJSON)
+	cleanWF, err := validateWorkflowStruct(wf)
 	if err != nil {
 		return api.WorkflowDefinition{}, nil, "", err
 	}
 
-	var (
-		parsedContent *api.WorkflowContent
-		finalYAML     = strings.TrimSpace(contentYAML)
-	)
-
-	if finalYAML != "" {
-		parsed, parseErr := ParseWorkflowContentYAML([]byte(finalYAML))
-		if parseErr != nil {
-			return api.WorkflowDefinition{}, nil, "", parseErr
-		}
-
-		if strings.TrimSpace(parsed.ID) == "" {
-			parsed.ID = cleanWF.ID
-		}
-
-		parsedContent = &parsed
-		finalYAML += "\n"
-
-		if strings.TrimSpace(cleanWF.ContentFile) == "" {
-			cleanWF.ContentFile = ContentConfigRelPath
-		}
-	}
-
-	outJSON, err := json.MarshalIndent(cleanWF, "", "  ")
+	parsedContent, finalYAML, err := prepareOptionalContentYAML(&cleanWF, contentYAML)
 	if err != nil {
-		return api.WorkflowDefinition{}, nil, "", fmt.Errorf("%w: marshal clean: %w", ErrInvalidWorkflow, err)
+		return api.WorkflowDefinition{}, nil, "", err
 	}
 
-	outJSON = append(outJSON, '\n')
+	outJSON, err := marshalWorkflowJSON(cleanWF)
+	if err != nil {
+		return api.WorkflowDefinition{}, nil, "", err
+	}
 
 	if err := writeProjectAgentInkFile(projectRoot, WorkflowConfigRelPath, outJSON); err != nil {
 		return api.WorkflowDefinition{}, nil, "", err
 	}
 
+	contentRel := workflowContentRelPath(cleanWF)
 	if finalYAML != "" {
-		contentRel := strings.TrimSpace(cleanWF.ContentFile)
-		if contentRel == "" {
-			contentRel = ContentConfigRelPath
-		}
-
 		if err := writeProjectAgentInkFile(projectRoot, contentRel, []byte(finalYAML)); err != nil {
 			return api.WorkflowDefinition{}, nil, "", err
 		}
-	} else {
-		defC := DefaultContentForWorkflow(cleanWF)
-		parsedContent = &defC
-		finalYAML = RenderWorkflowContentYAML(defC)
+
+		return cleanWF, parsedContent, finalYAML, nil
 	}
 
-	return cleanWF, parsedContent, finalYAML, nil
+	// Preserve existing on-disk content file state without materializing synthesized YAML.
+	existingContent, existingYAML := readExistingProjectContent(projectRoot, contentRel)
+
+	return cleanWF, existingContent, existingYAML, nil
+}
+
+func validateWorkflowStruct(wf api.WorkflowDefinition) (api.WorkflowDefinition, error) {
+	rawJSON, err := json.MarshalIndent(wf, "", "  ")
+	if err != nil {
+		return api.WorkflowDefinition{}, fmt.Errorf("%w: marshal: %w", ErrInvalidWorkflow, err)
+	}
+
+	return ValidateAndNormalizeWorkflowJSON(rawJSON)
+}
+
+func marshalWorkflowJSON(wf api.WorkflowDefinition) ([]byte, error) {
+	outJSON, err := json.MarshalIndent(wf, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("%w: marshal clean: %w", ErrInvalidWorkflow, err)
+	}
+
+	return append(outJSON, '\n'), nil
+}
+
+func workflowContentRelPath(wf api.WorkflowDefinition) string {
+	if rel := strings.TrimSpace(wf.ContentFile); rel != "" {
+		return rel
+	}
+
+	return ContentConfigRelPath
+}
+
+func prepareOptionalContentYAML(cleanWF *api.WorkflowDefinition, contentYAML string) (*api.WorkflowContent, string, error) {
+	finalYAML := strings.TrimSpace(contentYAML)
+	if finalYAML == "" {
+		return nil, "", nil
+	}
+
+	parsed, err := ParseWorkflowContentYAML([]byte(finalYAML))
+	if err != nil {
+		return nil, "", err
+	}
+
+	if strings.TrimSpace(parsed.ID) == "" {
+		parsed.ID = cleanWF.ID
+	}
+
+	if err := ValidateWorkflowContentForDefinition(*cleanWF, parsed); err != nil {
+		return nil, "", err
+	}
+
+	if strings.TrimSpace(cleanWF.ContentFile) == "" {
+		cleanWF.ContentFile = ContentConfigRelPath
+	}
+
+	return &parsed, finalYAML + "\n", nil
+}
+
+func readExistingProjectContent(projectRoot, contentRel string) (*api.WorkflowContent, string) {
+	raw, ok, readErr := loadProjectContentFile(projectRoot, contentRel)
+	if readErr != nil || !ok {
+		return nil, ""
+	}
+
+	existing, parseErr := ParseWorkflowContentYAML(raw)
+	if parseErr != nil {
+		return nil, ""
+	}
+
+	return &existing, string(raw)
 }
 
 func writeProjectAgentInkFile(projectRoot, relPath string, data []byte) error {
@@ -660,7 +705,7 @@ func writeProjectAgentInkFile(projectRoot, relPath string, data []byte) error {
 		return fmt.Errorf("%w: target directory escapes project root", ErrInvalidWorkflow)
 	}
 
-	if st, lerr := os.Lstat(dest); lerr == nil && st.Mode()&os.ModeSymlink != 0 {
+	if st, lerr := os.Lstat(dest); lerr == nil && st.Mode()&os.ModeSymlink != 0 { //nolint:gosec // dest validated under realRoot/.agentink/ above
 		return fmt.Errorf("%w: %s must not be a symlink", ErrInvalidWorkflow, cleanRel)
 	}
 
@@ -683,7 +728,7 @@ func writeFileAtomically(dest string, data []byte) error {
 
 	defer func() {
 		if cleanup {
-			_ = os.Remove(tmpPath)
+			_ = os.Remove(tmpPath) //nolint:gosec // temp file created in validated dest dir
 		}
 	}()
 
@@ -697,7 +742,7 @@ func writeFileAtomically(dest string, data []byte) error {
 		return fmt.Errorf("specflow: close temp: %w", err)
 	}
 
-	if err := os.Rename(tmpPath, dest); err != nil {
+	if err := os.Rename(tmpPath, dest); err != nil { //nolint:gosec // dest validated under realRoot/.agentink/ by caller
 		return fmt.Errorf("specflow: rename: %w", err)
 	}
 
@@ -776,36 +821,14 @@ func (l *WorkflowLibrary) Save(id string, wf api.WorkflowDefinition, contentYAML
 
 	wf.ID = cleanID
 
-	rawJSON, err := json.MarshalIndent(wf, "", "  ")
-	if err != nil {
-		return api.WorkflowPreset{}, fmt.Errorf("%w: marshal: %w", ErrInvalidWorkflow, err)
-	}
-
-	cleanWF, err := ValidateAndNormalizeWorkflowJSON(rawJSON)
+	cleanWF, err := validateWorkflowStruct(wf)
 	if err != nil {
 		return api.WorkflowPreset{}, err
 	}
 
-	var (
-		parsedContent api.WorkflowContent
-		finalYAML     = strings.TrimSpace(contentYAML)
-	)
-
-	if finalYAML != "" {
-		parsed, parseErr := ParseWorkflowContentYAML([]byte(finalYAML))
-		if parseErr != nil {
-			return api.WorkflowPreset{}, parseErr
-		}
-
-		if strings.TrimSpace(parsed.ID) == "" {
-			parsed.ID = cleanWF.ID
-		}
-
-		parsedContent = parsed
-		finalYAML += "\n"
-	} else {
-		parsedContent = DefaultContentForWorkflow(cleanWF)
-		finalYAML = RenderWorkflowContentYAML(parsedContent)
+	parsedContent, finalYAML, err := preparePresetContent(cleanWF, contentYAML)
+	if err != nil {
+		return api.WorkflowPreset{}, err
 	}
 
 	presetDir := filepath.Join(l.dir, cleanID)
@@ -813,12 +836,10 @@ func (l *WorkflowLibrary) Save(id string, wf api.WorkflowDefinition, contentYAML
 		return api.WorkflowPreset{}, fmt.Errorf("specflow: mkdir preset: %w", err)
 	}
 
-	outJSON, err := json.MarshalIndent(cleanWF, "", "  ")
+	outJSON, err := marshalWorkflowJSON(cleanWF)
 	if err != nil {
-		return api.WorkflowPreset{}, fmt.Errorf("specflow: marshal preset: %w", err)
+		return api.WorkflowPreset{}, err
 	}
-
-	outJSON = append(outJSON, '\n')
 
 	if err := writeFileAtomically(filepath.Join(presetDir, "workflow.json"), outJSON); err != nil {
 		return api.WorkflowPreset{}, err
@@ -837,6 +858,30 @@ func (l *WorkflowLibrary) Save(id string, wf api.WorkflowDefinition, contentYAML
 		ContentYAML: finalYAML,
 		Content:     &parsedContent,
 	}, nil
+}
+
+func preparePresetContent(cleanWF api.WorkflowDefinition, contentYAML string) (api.WorkflowContent, string, error) {
+	finalYAML := strings.TrimSpace(contentYAML)
+	if finalYAML == "" {
+		parsed := DefaultContentForWorkflow(cleanWF)
+
+		return parsed, RenderWorkflowContentYAML(parsed), nil
+	}
+
+	parsed, err := ParseWorkflowContentYAML([]byte(finalYAML))
+	if err != nil {
+		return api.WorkflowContent{}, "", err
+	}
+
+	if strings.TrimSpace(parsed.ID) == "" {
+		parsed.ID = cleanWF.ID
+	}
+
+	if err := ValidateWorkflowContentForDefinition(cleanWF, parsed); err != nil {
+		return api.WorkflowContent{}, "", err
+	}
+
+	return parsed, finalYAML + "\n", nil
 }
 
 // Delete removes a custom preset directory (or resets a customized built-in preset back to stock).

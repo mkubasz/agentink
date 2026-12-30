@@ -599,6 +599,19 @@
   line-height: 1.25;
 }
 
+.spec-overlay-pill {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.spec-overlay-prepared {
+  border-color: var(--primary);
+}
+
+.spec-card-schedule-btn {
+  margin-left: auto;
+}
+
 .peek-head-actions {
   display: flex;
   gap: 4px;

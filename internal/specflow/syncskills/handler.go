@@ -54,6 +54,12 @@ func Sync(req Request) (Result, error) {
 
 	root := filepath.Clean(req.Root)
 
+	if scope == ScopeProject {
+		if _, statErr := os.Stat(filepath.Join(root, "skills_embed.go")); statErr == nil {
+			return Result{}, fmt.Errorf("%w (%s)", ErrSelfSyncProtected, root)
+		}
+	}
+
 	bundle, err := loadBundle(req.Source)
 	if err != nil {
 		return Result{}, err
@@ -341,9 +347,19 @@ func syncTarget(tgt agentTarget, bundle skillBundle, dryRun bool) (TargetResult,
 		}
 	}
 
+	if !tgt.claudeStyle {
+		if err := removeStaleManagedSkills(tgt.skillsDir, bundle.skills, dryRun, &tr); err != nil {
+			return TargetResult{}, fmt.Errorf("syncskills: %s/cleanup-skills: %w", tgt.agent, err)
+		}
+	}
+
 	if tgt.commandsDir != "" && len(bundle.claudeCommands) > 0 {
 		if err := syncCommandFiles(tgt.commandsDir, bundle.claudeCommands, dryRun, &tr); err != nil {
 			return TargetResult{}, fmt.Errorf("syncskills: %s/commands: %w", tgt.agent, err)
+		}
+
+		if err := removeStaleManagedCommands(tgt.commandsDir, bundle.claudeCommands, dryRun, &tr); err != nil {
+			return TargetResult{}, fmt.Errorf("syncskills: %s/cleanup-commands: %w", tgt.agent, err)
 		}
 	}
 
@@ -560,6 +576,76 @@ func syncCommandFile(destFile string, want sourceFile, dryRun bool, tr *TargetRe
 	}
 
 	return syncSingleFile(destFile, want, dryRun, tr)
+}
+
+func removeStaleManagedSkills(skillsDir string, expected map[string]map[string]sourceFile, dryRun bool, tr *TargetResult) error {
+	entries, err := os.ReadDir(skillsDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
+		return fmt.Errorf("readdir %s: %w", skillsDir, err)
+	}
+
+	for _, e := range entries {
+		name := e.Name()
+		if !IsManagedSkill(name) {
+			continue
+		}
+
+		if _, ok := expected[name]; ok {
+			continue
+		}
+
+		stalePath := filepath.Join(skillsDir, name)
+		recordChange(tr, ActionRemove, stalePath)
+
+		if !dryRun {
+			if rmErr := os.RemoveAll(stalePath); rmErr != nil {
+				return fmt.Errorf("remove stale skill %s: %w", stalePath, rmErr)
+			}
+		}
+	}
+
+	return nil
+}
+
+func removeStaleManagedCommands(commandsDir string, expected map[string]sourceFile, dryRun bool, tr *TargetResult) error {
+	entries, err := os.ReadDir(commandsDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
+		return fmt.Errorf("readdir %s: %w", commandsDir, err)
+	}
+
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !isManagedSpecCommand(name) {
+			continue
+		}
+
+		if _, ok := expected[name]; ok {
+			continue
+		}
+
+		stalePath := filepath.Join(commandsDir, name)
+		recordChange(tr, ActionRemove, stalePath)
+
+		if !dryRun {
+			if rmErr := os.Remove(stalePath); rmErr != nil {
+				return fmt.Errorf("remove stale command %s: %w", stalePath, rmErr)
+			}
+		}
+	}
+
+	return nil
+}
+
+func isManagedSpecCommand(name string) bool {
+	return name == "spec.md" || (strings.HasPrefix(name, "spec-") && strings.HasSuffix(name, ".md"))
 }
 
 func syncSingleFile(destFile string, want sourceFile, dryRun bool, tr *TargetResult) error {

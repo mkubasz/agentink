@@ -71,7 +71,7 @@ func (in *Installer) HandlePickFolder(w http.ResponseWriter, r *http.Request) {
 
 	picked, cancelled, err := pickLocalFolder(ctx)
 	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, err)
+		httpapi.WriteError(w, syncErrorStatusCode(err), err)
 
 		return
 	}
@@ -134,7 +134,7 @@ func (in *Installer) HandleInstallProject(w http.ResponseWriter, r *http.Request
 	if req.SyncSkills {
 		changed, targets, syncErr := syncEmbeddedProjectSkills(proj.Path, req.Agents)
 		if syncErr != nil {
-			httpapi.WriteError(w, http.StatusInternalServerError, syncErr)
+			httpapi.WriteError(w, syncErrorStatusCode(syncErr), syncErr)
 
 			return
 		}
@@ -249,7 +249,7 @@ func (in *Installer) HandleSyncProjectWorkflowSkills(w http.ResponseWriter, r *h
 		DryRun:      req.DryRun,
 	})
 	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, err)
+		httpapi.WriteError(w, syncErrorStatusCode(err), err)
 
 		return
 	}
@@ -323,11 +323,19 @@ func syncEmbeddedProjectSkills(projectPath string, agents []string) (int, []stri
 	srcFS := baseFS
 	srcLabel := "embedded"
 
-	if wf, src, content, contentYAML, hasCustom, loadErr := workflowkit.LoadProjectWorkflowBundle(projectPath); loadErr == nil && (src == "file" || hasCustom) {
-		if ov, ovErr := syncskills.BuildCustomSkillFS(baseFS, wf, content, contentYAML); ovErr == nil {
-			srcFS = ov
-			srcLabel = "project:" + wf.ID
+	wf, src, content, contentYAML, hasCustom, loadErr := workflowkit.LoadProjectWorkflowBundle(projectPath)
+	if loadErr != nil {
+		return 0, nil, fmt.Errorf("load project workflow: %w", loadErr)
+	}
+
+	if src == "file" || hasCustom {
+		ov, ovErr := syncskills.BuildCustomSkillFS(baseFS, wf, content, contentYAML)
+		if ovErr != nil {
+			return 0, nil, fmt.Errorf("build custom skills: %w", ovErr)
 		}
+
+		srcFS = ov
+		srcLabel = "project:" + wf.ID
 	}
 
 	res, err := syncskills.Sync(syncskills.Request{
@@ -351,6 +359,17 @@ func syncEmbeddedProjectSkills(projectPath string, agents []string) (int, []stri
 	}
 
 	return changed, targets, nil
+}
+
+func syncErrorStatusCode(err error) int {
+	switch {
+	case errors.Is(err, syncskills.ErrSelfSyncProtected):
+		return http.StatusConflict
+	case errors.Is(err, workflowkit.ErrInvalidWorkflow), errors.Is(err, workflowkit.ErrInvalidWorkflowContent):
+		return http.StatusBadRequest
+	default:
+		return http.StatusInternalServerError
+	}
 }
 
 func pickLocalFolder(ctx context.Context) (string, bool, error) {

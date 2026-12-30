@@ -252,6 +252,7 @@ func MissionProtocolPreamble(ctx MissionProtocolContext) string {
 
 	writeInboxProtocolLine(&b, ctx.ProjectSlug, ctx.SpecID)
 	writeWorkflowProtocolLine(&b, ctx)
+	b.WriteString("- When your task is complete and your git working tree is clean, run `agentink-cli mission finish` so queued dependent missions can start cleanly.\n")
 
 	return strings.TrimRight(b.String(), "\n")
 }

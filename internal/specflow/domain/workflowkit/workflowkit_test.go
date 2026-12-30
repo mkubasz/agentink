@@ -300,3 +300,159 @@ func TestPlanNeeded(t *testing.T) {
 		}
 	}
 }
+
+func TestParseWorkflowContentYAML_StrictAndSessionFields(t *testing.T) {
+	t.Parallel()
+
+	t.Run("strict rejections", assertStrictYAMLRejections)
+	t.Run("folded scalars session and model_matrix round-trip", assertFoldedAndSessionRoundTrip)
+	t.Run("unknown stage and json-only save", assertProjectSaveNonMaterializing)
+}
+
+func assertStrictYAMLRejections(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+
+	badCases := map[string]string{
+		"unknown top key":            "version: 1\nid: demo\ntypo_field: oops\n",
+		"unknown stage key":          "version: 1\nid: demo\nstages:\n  - id: analyst\n    bogus_key: nope\n",
+		"duplicate stage id":         "version: 1\nid: demo\nstages:\n  - id: analyst\n    title: A\n  - id: analyst\n    title: B\n",
+		"unknown model_matrix level": "version: 1\nid: demo\nstages:\n  - id: analyst\n    model_matrix:\n      extreme:\n        model: opus\n",
+		"unknown model_matrix field": "version: 1\nid: demo\nstages:\n  - id: analyst\n    model_matrix:\n      high:\n        provider: anthropic\n",
+	}
+
+	for name, raw := range badCases {
+		if _, err := ParseWorkflowContentYAML([]byte(raw)); !errors.Is(err, ErrInvalidWorkflowContent) {
+			t.Errorf("%s: got err=%v, want ErrInvalidWorkflowContent", name, err)
+		}
+	}
+}
+
+func assertFoldedAndSessionRoundTrip(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+
+	foldedYAML := `version: 1
+id: spec-flow
+name: Spec Flow
+description: >
+  Line one
+  line two
+
+  Paragraph two
+rules: ["Rule one, with comma", 'Rule two, single quoted', plain rule]
+stages:
+  - id: developer
+    title: Developer
+    description: >-
+      Folded
+      summary
+    session_instructions: |
+      Before: open_note developer balanced "Developer".
+      After: bump qa doing "developer done".
+    model_matrix:
+      light:
+        model: sonnet
+        effort: high
+      medium:
+        model: opus
+        effort: high
+      high:
+        model: opus
+        effort: xhigh
+    deliverables: ["Tests, red to green", "Clean diff"]
+`
+
+	parsed, err := ParseWorkflowContentYAML([]byte(foldedYAML))
+	if err != nil {
+		t.Fatalf("ParseWorkflowContentYAML(folded): %v", err)
+	}
+
+	if parsed.Description != "Line one line two\nParagraph two" {
+		t.Fatalf("folded description = %q, want %q", parsed.Description, "Line one line two\nParagraph two")
+	}
+
+	wantRules := []string{"Rule one, with comma", "Rule two, single quoted", "plain rule"}
+	if !reflect.DeepEqual(parsed.Rules, wantRules) {
+		t.Fatalf("inline rules = %#v, want %#v", parsed.Rules, wantRules)
+	}
+
+	if len(parsed.Stages) != 1 {
+		t.Fatalf("stages len = %d, want 1", len(parsed.Stages))
+	}
+
+	st := parsed.Stages[0]
+	assertStageSessionAndMatrix(t, st)
+
+	rendered := RenderWorkflowContentYAML(parsed)
+
+	reparsed, err := ParseWorkflowContentYAML([]byte(rendered))
+	if err != nil {
+		t.Fatalf("reparse rendered YAML: %v\n%s", err, rendered)
+	}
+
+	if reparsed.Stages[0].SessionInstructions != st.SessionInstructions ||
+		!reflect.DeepEqual(reparsed.Stages[0].ModelMatrix, st.ModelMatrix) {
+		t.Fatalf("round-trip mismatch:\ngot:  %+v\nwant: %+v", reparsed.Stages[0], st)
+	}
+}
+
+func assertStageSessionAndMatrix(t *testing.T, st api.WorkflowStageContent) {
+	t.Helper()
+
+	if st.Description != "Folded summary" {
+		t.Fatalf("stage folded description = %q, want %q", st.Description, "Folded summary")
+	}
+
+	if !strings.Contains(st.SessionInstructions, `open_note developer balanced "Developer"`) {
+		t.Fatalf("session_instructions = %q", st.SessionInstructions)
+	}
+
+	wantMatrix := map[string]api.WorkflowModelTier{
+		"light":  {Model: "sonnet", Effort: "high"},
+		"medium": {Model: "opus", Effort: "high"},
+		"high":   {Model: "opus", Effort: "xhigh"},
+	}
+	if !reflect.DeepEqual(st.ModelMatrix, wantMatrix) {
+		t.Fatalf("model_matrix = %#v, want %#v", st.ModelMatrix, wantMatrix)
+	}
+
+	wantDeliverables := []string{"Tests, red to green", "Clean diff"}
+	if !reflect.DeepEqual(st.Deliverables, wantDeliverables) {
+		t.Fatalf("deliverables = %#v, want %#v", st.Deliverables, wantDeliverables)
+	}
+}
+
+func assertProjectSaveNonMaterializing(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+
+	repo := t.TempDir()
+	wf := defaultSpecFlowWorkflow()
+	badStageYAML := "version: 1\nid: spec-flow\nstages:\n  - id: ghost-stage\n    title: Ghost\n"
+
+	if _, _, _, err := SaveProjectWorkflow(repo, wf, badStageYAML); !errors.Is(err, ErrInvalidWorkflowContent) {
+		t.Fatalf("SaveProjectWorkflow unknown stage: got %v, want ErrInvalidWorkflowContent", err)
+	}
+
+	repoJSONOnly := t.TempDir()
+	if _, _, savedYAML, err := SaveProjectWorkflow(repoJSONOnly, wf, ""); err != nil {
+		t.Fatalf("SaveProjectWorkflow JSON-only: %v", err)
+	} else if savedYAML != "" {
+		t.Fatalf("JSON-only SaveProjectWorkflow returned synthesized YAML (%d bytes), want empty", len(savedYAML))
+	}
+
+	if _, err := os.Stat(filepath.Join(repoJSONOnly, ".agentink", "spec-flow.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("JSON-only save unexpectedly materialized .agentink/spec-flow.yaml: err=%v", err)
+	}
+
+	_, src, loadedContent, loadedYAML, hasCustom, err := LoadProjectWorkflowBundle(repoJSONOnly)
+	if err != nil {
+		t.Fatalf("LoadProjectWorkflowBundle JSON-only: %v", err)
+	}
+
+	if src != "file" || hasCustom || loadedContent != nil || loadedYAML != "" {
+		t.Fatalf("JSON-only LoadProjectWorkflowBundle = (src=%q, hasCustom=%v, content=%v, yamlLen=%d), want (file, false, nil, 0)",
+			src, hasCustom, loadedContent, len(loadedYAML))
+	}
+}

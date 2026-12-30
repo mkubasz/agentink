@@ -130,6 +130,24 @@ func TestAskQuestion_NeedsAProject(t *testing.T) {
 	}
 }
 
+func TestAskQuestion_AcceptsMissionsGlobalForStandalonePreClarify(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+
+	res, err := f.handler.Handle(context.Background(), api.AskRequest{
+		Project:  "missions-global",
+		Question: json.RawMessage(decision),
+	})
+	if err != nil {
+		t.Fatalf("Handle missions-global: %v", err)
+	}
+
+	if res.Project != "missions-global" || res.Status != domain.StatusAsked {
+		t.Fatalf("response = %+v, want project=missions-global status=asked", res)
+	}
+}
+
 func TestInbox_RebuiltFromLog(t *testing.T) {
 	t.Parallel()
 

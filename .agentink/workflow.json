@@ -1,33 +1,217 @@
 {
   "id": "spec-flow",
   "label": "Spec Flow",
+  "description": "Full 7-stage evidence-backed spec workflow with lighter Analyst/Researcher discovery tiers, Architect decision briefs, fresh reviewer, and real-command QA gate.",
+  "default_level": "medium",
+  "content_file": ".agentink/spec-flow.yaml",
+  "levels": {
+    "high": {
+      "summary": "Tripwire change (contracts, migrations, auth, money, multi-area): full critic passes and ADR.",
+      "max_tasks": 30,
+      "max_questions": 20,
+      "hard_critic_passes": 3,
+      "require_adr": true,
+      "postmortem": true
+    },
+    "light": {
+      "summary": "Single-area bounded change: planner -\u003e build -\u003e gate -\u003e close in one run.",
+      "max_tasks": 3,
+      "max_questions": 2
+    },
+    "medium": {
+      "summary": "Default for single-owner repos: Analyst + Researcher combined, one Architect hard-critic pass.",
+      "max_tasks": 8,
+      "max_questions": 8,
+      "hard_critic_passes": 1,
+      "postmortem": true
+    }
+  },
   "stages": [
-    { "id": "backlog", "label": "Backlog", "allowed_statuses": ["todo"], "default_status": "todo", "role": "backlog" },
-    { "id": "analyst", "label": "Analyst", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "analysis" },
-    { "id": "researcher", "label": "Researcher", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "research" },
-    { "id": "architect", "label": "Architect", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "architecture" },
-    { "id": "developer", "label": "Developer", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "development" },
-    { "id": "qa", "label": "QA", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "qa" },
-    { "id": "done", "label": "Done", "allowed_statuses": ["done"], "default_status": "done", "terminal": true, "role": "done" }
+    {
+      "id": "backlog",
+      "label": "Backlog",
+      "allowed_statuses": [
+        "todo"
+      ],
+      "default_status": "todo",
+      "role": "backlog",
+      "description": "Queued specs and plan items waiting to enter discovery."
+    },
+    {
+      "id": "analyst",
+      "label": "Analyst",
+      "allowed_statuses": [
+        "doing",
+        "blocked"
+      ],
+      "default_status": "doing",
+      "role": "analysis",
+      "actor": "analyst",
+      "description": "Frames problem, observable Done criteria, Must-Not invariants, and tripwires.",
+      "default_level": "medium",
+      "model": "sonnet",
+      "effort": "medium",
+      "critic": "none",
+      "prompt_hint": "Keep framing crisp; run tripwires yes/no; ask only scope gaps in one agentink-cli ask round."
+    },
+    {
+      "id": "researcher",
+      "label": "Researcher",
+      "allowed_statuses": [
+        "doing",
+        "blocked"
+      ],
+      "default_status": "doing",
+      "role": "research",
+      "actor": "researcher",
+      "description": "Gathers path:line facts about plans, ADRs, structure, and existing helpers; no opinions.",
+      "default_level": "medium",
+      "model": "sonnet",
+      "effort": "medium",
+      "critic": "none",
+      "prompt_hint": "Cite path:line for every fact; verify external CLI flags with a minimal probe before Architect."
+    },
+    {
+      "id": "architect",
+      "label": "Architect",
+      "allowed_statuses": [
+        "doing",
+        "blocked"
+      ],
+      "default_status": "doing",
+      "role": "architecture",
+      "actor": "architect",
+      "description": "Prepares decision briefs, ADR, task proofs, and concrete QA gate rows.",
+      "default_level": "high",
+      "model": "opus",
+      "effort": "high",
+      "critic": "hard",
+      "prompt_hint": "Batch all decision points into one agentink-cli ask --round-id with recommended option first."
+    },
+    {
+      "id": "developer",
+      "label": "Developer",
+      "allowed_statuses": [
+        "doing",
+        "blocked"
+      ],
+      "default_status": "doing",
+      "role": "development",
+      "actor": "developer",
+      "description": "Builds tasks TDD-first with red-\u003egreen proofs, fresh review rounds, and clean commits.",
+      "default_level": "high",
+      "model": "opus",
+      "effort": "high",
+      "critic": "balanced",
+      "prompt_hint": "Run just gate before review round 1; fix findings cleanly; never leave assumed decisions unasked."
+    },
+    {
+      "id": "qa",
+      "label": "QA",
+      "allowed_statuses": [
+        "doing",
+        "blocked"
+      ],
+      "default_status": "doing",
+      "role": "qa",
+      "actor": "qa",
+      "description": "Executes every gate row where the product runs and records real command output.",
+      "default_level": "medium",
+      "model": "opus",
+      "effort": "medium",
+      "critic": "none",
+      "prompt_hint": "Never fabricate results; wrap live/paid steps with a free rehearsal first."
+    },
+    {
+      "id": "done",
+      "label": "Done",
+      "allowed_statuses": [
+        "done"
+      ],
+      "default_status": "done",
+      "terminal": true,
+      "role": "done",
+      "description": "Accepted ADR, green gate, archived record, and optional post-mortem."
+    }
   ],
   "transitions": [
-    { "from": "*", "to": "backlog" },
-    { "from": "*", "to": "analyst" },
-    { "from": "*", "to": "researcher" },
-    { "from": "*", "to": "architect" },
-    { "from": "developer", "to": "developer" },
-    { "from": "qa", "to": "developer" },
-    { "from": "done", "to": "developer" },
-    { "from": "*", "to": "developer", "guards": ["require_accepted_plan"] },
-    { "from": "qa", "to": "qa" },
-    { "from": "done", "to": "qa" },
-    { "from": "*", "to": "qa", "guards": ["require_current_checks"] },
-    { "from": "*", "to": "done", "guards": ["require_current_checks"] }
+    {
+      "from": "*",
+      "to": "backlog"
+    },
+    {
+      "from": "*",
+      "to": "analyst"
+    },
+    {
+      "from": "*",
+      "to": "researcher"
+    },
+    {
+      "from": "*",
+      "to": "architect"
+    },
+    {
+      "from": "developer",
+      "to": "developer"
+    },
+    {
+      "from": "qa",
+      "to": "developer"
+    },
+    {
+      "from": "done",
+      "to": "developer"
+    },
+    {
+      "from": "*",
+      "to": "developer",
+      "guards": [
+        "require_accepted_plan"
+      ]
+    },
+    {
+      "from": "qa",
+      "to": "qa"
+    },
+    {
+      "from": "done",
+      "to": "qa"
+    },
+    {
+      "from": "*",
+      "to": "qa",
+      "guards": [
+        "require_current_checks"
+      ]
+    },
+    {
+      "from": "*",
+      "to": "done",
+      "guards": [
+        "require_current_checks"
+      ]
+    }
   ],
   "checks": {
     "gate_command": "just gate",
-    "ignore": ["docs/"],
-    "owner_places": ["live Rex", "devices", "orb", "paid"],
-    "exempt": ["INK-15", "INK-19", "INK-41", "INK-43", "INK-44", "INK-45", "INK-48"]
+    "ignore": [
+      "docs/"
+    ],
+    "owner_places": [
+      "live Rex",
+      "devices",
+      "orb",
+      "paid"
+    ],
+    "exempt": [
+      "INK-15",
+      "INK-19",
+      "INK-41",
+      "INK-43",
+      "INK-44",
+      "INK-45",
+      "INK-48"
+    ]
   }
 }

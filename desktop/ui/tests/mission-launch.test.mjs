@@ -624,3 +624,48 @@ test('opening the dialog with a model picks an agent CLI that accepts it, or say
   assert.deepEqual([profile, model], ['claude', 'opus']);
   assert.match(note, /claude-sonnet-4.*opus/);
 });
+
+test('INK-73 G8: #m-skip-permissions defaults OFF on open and never auto-persists ON from localStorage', (t) => {
+  const appSrc = fs.readFileSync(path.join(ASSETS_DIR, 'app.js'), 'utf8');
+  assert.doesNotMatch(
+    appSrc,
+    /localStorage\.getItem\(['"]agentink-skip-permissions['"]\)/,
+    '#m-skip-permissions must never auto-enable from localStorage',
+  );
+
+  const $ = installDocument(t, [...DIALOG_IDS, 'm-skip-permissions', 'm-skip-permissions-warning', 'm-not-before', 'm-depends-on', 'm-pre-clarify', 'm-auto-exit', 'm-spec-id']);
+  const state = {
+    view: 'village',
+    project: '',
+    projects: [{ slug: 'agentink', name: 'AgentInk', path: '/repo' }],
+    missions: [],
+    workflowPresets: [],
+    garrisonFormat: 'agy',
+    hubStatus: { agent_launch_enabled: true },
+  };
+  const ctrl = createMissionDialogController({
+    state,
+    el,
+    DEFAULT_WORKFLOW: { id: 'spec-flow' },
+    apiFetch: async () => ({}),
+    showBanner: () => {},
+    shellQuote: (s) => s,
+    normalizeTags: () => [],
+    workflowForProject: () => ({ id: 'spec-flow' }),
+    getActiveVillageProject: () => state.projects[0],
+    isActiveMission: () => true,
+    isWaitingMission: () => false,
+    missionsForProject: () => [],
+    missionActivityLabel: () => '',
+    openMissionTimeline: () => {},
+    getMissionsController: () => ({ selectRun: () => {} }),
+    getMissionDialogAttachments: () => null,
+    selectProjectFilter: () => {},
+    switchView: () => {},
+    refreshAll: async () => {},
+  });
+
+  $('m-skip-permissions').checked = true;
+  ctrl.openMissionDialog(state.projects[0]);
+  assert.equal($('m-skip-permissions').checked, false, '#m-skip-permissions must reset to OFF when opening dialog');
+});

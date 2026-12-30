@@ -748,6 +748,38 @@ function renderWaitingViews() {
   scheduleInboxTimer();
 }
 
+/* Debounced Quest Board overlay refresh: keeps spec cards' mission_overlay fresh
+   without a full workspace rescan whenever missions, prep, or answers change (ADR 0077). */
+let specsRefreshTimer = null;
+
+function refreshSpecs() {
+  if (specsRefreshTimer) return;
+  specsRefreshTimer = setTimeout(async () => {
+    specsRefreshTimer = null;
+    try {
+      const qs = new URLSearchParams();
+      if (state.project) qs.set('project', state.project);
+      if (state.kanbanPlan) qs.set('plan_id', state.kanbanPlan);
+      if (state.includeArchived) qs.set('include_archived', 'true');
+      const query = qs.toString();
+      const [scoped, all] = await Promise.all([
+        apiFetch(`/v1/specs${query ? `?${query}` : ''}`),
+        state.project || state.kanbanPlan ? apiFetch(`/v1/specs${state.includeArchived ? '?include_archived=true' : ''}`).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (Array.isArray(scoped)) {
+        state.specs = scoped;
+        state.worldSpecs = Array.isArray(all) ? all : scoped;
+      }
+      viewScheduler.markDirty('kanban');
+      if (!state.zenMode) {
+        viewScheduler.renderIfDirty(state.view);
+      }
+    } catch {
+      /* next event or full refresh retries */
+    }
+  }, 200);
+}
+
 /* MissionStateChanged patches the missions alone; the rest of the panel
    stays as it is (Must not 6). */
 let missionsRefreshTimer = null;
@@ -770,6 +802,7 @@ function refreshMissions() {
       if (hostsResp) state.hosts = hostsResp.hosts ?? [];
       renderWaitingViews();
       missionsController.invalidateResume({ silent: true });
+      refreshSpecs();
     } catch {
       /* the next event or full sync tries again */
     }
@@ -1444,6 +1477,10 @@ function wireSSE() {
     'MissionRequeued',
     'MissionEndConfirmed',
     'MissionWorktreeRemoved',
+    'MissionPrepStarted',
+    'MissionPrepFinished',
+    'MissionPrepFailed',
+    'WorkflowUpdated',
     'ScoutExpeditionCreated',
     'ScoutExpeditionLaunched',
     'ScoutExpeditionStopped',
@@ -1466,8 +1503,9 @@ function wireSSE() {
       scheduleRefresh();
     });
   }
-  for (const evt of ['spec_checks_changed', 'SpecChanged', 'AnswerConfirmed', 'QuestionWithdrawn']) {
+  for (const evt of ['spec_checks_changed', 'SpecChanged', 'AnswerConfirmed', 'AnswerBatchConfirmed', 'QuestionWithdrawn']) {
     es.addEventListener(evt, (e) => {
+      refreshSpecs();
       try {
         specChecksCtrl.onHubEvent(JSON.parse(e.data || '{}'));
       } catch {
@@ -1744,6 +1782,7 @@ const kanbanPlansViews = createKanbanPlansViews({
   renderInlineMarkdown,
   openSpecDialog: (...args) => specDialogCtrl.openSpecDialog(...args),
   openQuestionDialog: (...args) => questionDialogCtrl.openQuestionDialog(...args),
+  openMissionDialog: (...args) => missionDialogCtrl.openMissionDialog(...args),
   askStewardAboutDecision: (q) => stewardController?.askAboutDecision?.(q),
 });
 
@@ -1770,6 +1809,7 @@ const {
   focusMission,
   sendMissionInput,
   stopMission,
+  finishMission,
   reopenMission,
   requeueMission,
   releaseMission,
@@ -1778,6 +1818,7 @@ const {
   renderMissionDialogMeta,
   renderMissionHistoryInDialog,
   applySelectedMissionProfileDefaults,
+  syncMissionDependencyOptions,
   syncMissionWorkflowOptions,
   syncMissionCwdVisibility,
   syncMissionWorkflowHint,
@@ -1980,6 +2021,7 @@ const missionsController = createMissionsController({
   isWaitingMission,
   focusMission,
   stopMission,
+  finishMission,
   reopenMission,
   requeueMission,
   releaseMission,
@@ -2056,6 +2098,7 @@ const zenController = createZenController({
   sendMissionInput,
   focusMission,
   stopMission,
+  finishMission,
   reopenMission,
   openMissionDialog: () => openMissionDialog(getActiveVillageProject(), { allowGlobal: true }),
   openQuestionDialog: (qid) => openQuestionDialog(qid),
@@ -3027,6 +3070,7 @@ function init() {
       if (cwdEl) cwdEl.value = '';
       syncMissionCwdVisibility();
       renderMissionDialogMeta(proj, cwdEl?.value.trim() || '');
+      syncMissionDependencyOptions(proj?.slug || '');
       syncMissionWorkflowOptions(proj);
       syncMissionWorkflowHint();
       renderMissionHistoryInDialog();
@@ -3057,22 +3101,13 @@ function init() {
 
   const skipPermEl = document.getElementById('m-skip-permissions');
   if (skipPermEl) {
-    try {
-      skipPermEl.checked = window.localStorage.getItem('agentink-skip-permissions') === '1';
-    } catch {
-      // ignore storage errors
-    }
+    skipPermEl.checked = false;
     skipPermEl.addEventListener('change', () => {
-      try {
-        window.localStorage.setItem('agentink-skip-permissions', skipPermEl.checked ? '1' : '0');
-      } catch {
-        // ignore storage errors
-      }
       updateMissionPreview(true);
     });
   }
 
-  for (const id of ['m-cwd', 'm-prompt', 'm-workflow', 'm-model', 'm-effort', 'm-tags']) {
+  for (const id of ['m-cwd', 'm-spec-id', 'm-depends-on', 'm-not-before', 'm-pre-clarify', 'm-auto-exit', 'm-prompt', 'm-workflow', 'm-model', 'm-effort', 'm-tags']) {
     const field = document.getElementById(id);
     if (field) {
       field.addEventListener('input', () => updateMissionPreview(true));

@@ -63,6 +63,8 @@ type Options struct {
 	DataDir           string // the hub's data folder: no mission folder is reported inside it
 	MissionsDir       string // where a mission with no folder works (a profile's missions/); default <DataDir>/missions
 	Now               func() time.Time
+	// After supplies the single dispatchLoop timer channel in tests; nil uses time.NewTimer.
+	After func(time.Duration) <-chan time.Time
 	// Modules describes the project's marked modules for the prompt; nil adds
 	// nothing.
 	Modules func(ctx context.Context, project string) agentprofiles.ModuleContext
@@ -71,41 +73,48 @@ type Options struct {
 	// AskEvery is how often Rex is asked again while a mission waits for its word;
 	// zero means 30 s.
 	AskEvery time.Duration
+	// PrepRunner and PrepQuestions wire read-only pre-clarification (ADR 0077).
+	PrepRunner    PrepRunner
+	PrepQuestions PrepQuestions
 }
 
 // Handler serves mission preview, launch, list, focus, and stop operations.
 type Handler struct {
-	bus          Publisher
-	projects     Projects
-	missions     *mission.Missions
-	profiles     *agentprofiles.Catalog
-	skills       *agentprofiles.SkillsCatalog
-	runtime      agentruntime.Runtime
-	enableLaunch bool
-	maxActive    int
-	maxActiveFn  func() int
-	queueEnabled bool
-	maxQueueSize int
-	launchSem    chan struct{}
-	dataDir      string
-	missionsDir  string
-	now          func() time.Time
-	modules      func(ctx context.Context, project string) agentprofiles.ModuleContext
-	hosts        *Hosts
-	folders      folders.Folders
-	askEvery     time.Duration
+	bus           Publisher
+	projects      Projects
+	missions      *mission.Missions
+	profiles      *agentprofiles.Catalog
+	skills        *agentprofiles.SkillsCatalog
+	runtime       agentruntime.Runtime
+	enableLaunch  bool
+	maxActive     int
+	maxActiveFn   func() int
+	queueEnabled  bool
+	maxQueueSize  int
+	launchSem     chan struct{}
+	dataDir       string
+	missionsDir   string
+	now           func() time.Time
+	after         func(time.Duration) <-chan time.Time
+	modules       func(ctx context.Context, project string) agentprofiles.ModuleContext
+	hosts         *Hosts
+	folders       folders.Folders
+	askEvery      time.Duration
+	prepRunner    PrepRunner
+	prepQuestions PrepQuestions
 
-	hostMu         sync.Mutex // one decision about a mission on a machine at a time
-	mu             sync.Mutex
-	closed         bool
-	queue          []queuedMission
-	opening        map[string]string // missions that Rex opens a pane for, to their directories
-	answered       bool              // by Rex, since the hub started
-	dispatchNotify chan struct{}     // nil when the queue does not run
-	askNotify      chan struct{}
-	cancel         context.CancelFunc
-	closeOnce      sync.Once
-	wg             sync.WaitGroup
+	hostMu          sync.Mutex // one decision about a mission on a machine at a time
+	mu              sync.Mutex
+	closed          bool
+	queue           []queuedMission
+	opening         map[string]string // missions that Rex opens a pane for, to their directories
+	answered        bool              // by Rex, since the hub started
+	dispatchNotify  chan struct{}     // nil when the queue does not run
+	askNotify       chan struct{}
+	beforeClaimHook func() // test-only barrier before TryEnd in Requeue
+	cancel          context.CancelFunc
+	closeOnce       sync.Once
+	wg              sync.WaitGroup
 }
 
 // New constructs a dispatchmission Handler.
@@ -141,26 +150,29 @@ func New(opts Options) *Handler {
 	}
 
 	h := &Handler{
-		bus:          opts.Bus,
-		projects:     opts.Projects,
-		missions:     opts.Missions,
-		profiles:     profiles,
-		skills:       skills,
-		runtime:      opts.Runtime,
-		enableLaunch: opts.EnableLaunch,
-		maxActive:    maxActive,
-		maxActiveFn:  opts.MaxActiveFn,
-		queueEnabled: opts.QueueEnabled,
-		maxQueueSize: maxQueueSize,
-		launchSem:    make(chan struct{}, launchConc),
-		dataDir:      opts.DataDir,
-		missionsDir:  opts.MissionsDir,
-		now:          now,
-		modules:      opts.Modules,
-		hosts:        opts.Hosts,
-		folders:      folders.Folders{Projects: opts.Projects, DataDir: opts.DataDir},
-		opening:      map[string]string{},
-		askEvery:     cmp.Or(opts.AskEvery, defaultAskEvery),
+		bus:           opts.Bus,
+		projects:      opts.Projects,
+		missions:      opts.Missions,
+		profiles:      profiles,
+		skills:        skills,
+		runtime:       opts.Runtime,
+		enableLaunch:  opts.EnableLaunch,
+		maxActive:     maxActive,
+		maxActiveFn:   opts.MaxActiveFn,
+		queueEnabled:  opts.QueueEnabled,
+		maxQueueSize:  maxQueueSize,
+		launchSem:     make(chan struct{}, launchConc),
+		dataDir:       opts.DataDir,
+		missionsDir:   opts.MissionsDir,
+		now:           now,
+		after:         opts.After,
+		modules:       opts.Modules,
+		hosts:         opts.Hosts,
+		folders:       folders.Folders{Projects: opts.Projects, DataDir: opts.DataDir},
+		opening:       map[string]string{},
+		askEvery:      cmp.Or(opts.AskEvery, defaultAskEvery),
+		prepRunner:    opts.PrepRunner,
+		prepQuestions: opts.PrepQuestions,
 	}
 
 	if opts.QueueEnabled && opts.EnableLaunch && opts.Runtime != nil {
@@ -258,8 +270,35 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return api.MissionView{}, false, err
 	}
 
+	deps, err := mission.NormalizeDependsOn(req.DependsOn)
+	if err != nil {
+		return api.MissionView{}, false, err
+	}
+
+	var notBefore *time.Time
+
+	if req.NotBefore != nil {
+		t := req.NotBefore.UTC()
+		notBefore = &t
+	}
+
+	missionID := eventlog.NewID(h.now().UTC())
+	if err := mission.DecideDependencies(mission.DependencyCheckInput{
+		MissionID:  missionID,
+		Project:    proj.Slug,
+		Host:       req.Host,
+		Worktree:   req.Worktree,
+		DependsOn:  deps,
+		NotBefore:  notBefore,
+		PreClarify: req.PreClarify,
+		AutoExit:   req.AutoExit,
+		Lookup:     h.missions.Get,
+	}); err != nil {
+		return api.MissionView{}, false, err
+	}
+
 	order := mission.QueuedData{
-		MissionID:       eventlog.NewID(h.now().UTC()),
+		MissionID:       missionID,
 		Project:         proj.Slug,
 		Cwd:             cwd,
 		SpecID:          strings.TrimSpace(req.SpecID),
@@ -273,6 +312,10 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		Tags:            req.Tags,
 		SkipPermissions: req.SkipPermissions,
 		ShareFolder:     req.ShareFolder,
+		DependsOn:       deps,
+		NotBefore:       notBefore,
+		PreClarify:      req.PreClarify,
+		AutoExit:        req.AutoExit,
 	}
 
 	return h.launchHere(ctx, proj, order, req.Worktree)
@@ -303,7 +346,7 @@ func (h *Handler) launchHere(ctx context.Context, proj api.Project, order missio
 	order.Model = firstNonEmpty(order.Model, c.profile.DefaultModel)
 	order.Effort = firstNonEmpty(order.Effort, c.profile.DefaultEffort)
 
-	start, err := startOf(ctx, order) // before the lock: git may take its time
+	start, err := h.startOf(ctx, order, false) // before the lock: git may take its time
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -314,6 +357,10 @@ func (h *Handler) launchHere(ctx context.Context, proj api.Project, order missio
 	}
 
 	if dedup || queuedOnly {
+		if queuedOnly && order.PreClarify {
+			h.startPrep(ctx, order)
+		}
+
 		return h.shown(existing.MissionID), queuedOnly, nil
 	}
 
@@ -345,6 +392,18 @@ func (h *Handler) compose(ctx context.Context, proj api.Project, order mission.Q
 		Tags:        order.Tags,
 	})
 
+	var confirmedPrepIDs []string
+	if order.PreClarify && h.prepQuestions != nil {
+		confirmedPrepIDs = h.prepQuestions.ConfirmedIDs(order.MissionID)
+	}
+
+	reservePrep := order.PreClarify && len(confirmedPrepIDs) == 0
+	if reservePrep && h.missions != nil && order.MissionID != "" {
+		if cur, known := h.missions.Get(order.MissionID); known && cur.PrepState == mission.PrepStateReady {
+			reservePrep = false
+		}
+	}
+
 	preamble, prompt, moduleWarnings := h.composePrompt(ctx, prof, preamble, agentprofiles.MissionProtocolContext{
 		ProjectName: proj.Name,
 		ProjectSlug: proj.Slug,
@@ -352,10 +411,11 @@ func (h *Handler) compose(ctx context.Context, proj api.Project, order mission.Q
 		SpecsDir:    proj.SpecsDir,
 		SpecID:      order.SpecID,
 		Workflow:    order.Workflow,
-	}, order.Prompt)
+	}, order.Prompt, order.MissionID, reservePrep, confirmedPrepIDs)
 
 	prof, argv, env, err := h.profiles.BuildCommandWithOptions(order.Profile, order.Model, order.Effort, prompt, agentprofiles.CommandOptions{
 		SkipPermissions: order.SkipPermissions,
+		AutoExit:        order.AutoExit,
 	})
 	if err != nil {
 		return composed{}, err
@@ -388,10 +448,16 @@ func (h *Handler) composePrompt(
 	prof agentprofiles.ProfileConfig,
 	skillPreamble string,
 	protocol agentprofiles.MissionProtocolContext,
-	prompt string,
+	prompt, missionID string,
+	preClarify bool,
+	confirmedPrepIDs []string,
 ) (string, string, []string) {
+	prepRefs := formatPrepRefs(missionID, confirmedPrepIDs, maxInlinePrepIDs)
+	bodyWithRefs := agentprofiles.InjectPreamble(prompt, prepRefs)
+	reserveLen := prepReserveBytes(missionID, preClarify, confirmedPrepIDs)
+
 	if observed.AgentOf([]string{prof.Binary}) == "" {
-		return skillPreamble, agentprofiles.InjectPreamble(skillPreamble, prompt), nil
+		return skillPreamble, finalizePromptBudget(skillPreamble, prompt, bodyWithRefs, missionID, confirmedPrepIDs, reserveLen), nil
 	}
 
 	var mods agentprofiles.ModuleContext
@@ -412,9 +478,9 @@ func (h *Handler) composePrompt(
 	for _, step := range steps {
 		protocol.Modules = step.block
 		preamble = agentprofiles.ComposeMissionContextPreamble(skillPreamble, protocol)
-		full = agentprofiles.InjectPreamble(preamble, prompt)
+		full = agentprofiles.InjectPreamble(preamble, bodyWithRefs)
 
-		if len(full) <= agentprofiles.MaxPromptBytes || step.block == "" {
+		if len(full)+reserveLen <= agentprofiles.MaxPromptBytes || step.block == "" {
 			if step.warning != "" && mods.Full != "" {
 				warnings = append(warnings, step.warning)
 			}
@@ -423,7 +489,30 @@ func (h *Handler) composePrompt(
 		}
 	}
 
-	return preamble, full, warnings
+	return preamble, finalizePromptBudget(preamble, prompt, bodyWithRefs, missionID, confirmedPrepIDs, reserveLen), warnings
+}
+
+func prepReserveBytes(missionID string, reservePrep bool, confirmedPrepIDs []string) int {
+	if !reservePrep || len(confirmedPrepIDs) > 0 {
+		return 0
+	}
+
+	// Reserve worst-case compact Guardrail #13 pointer length (up to 4-digit count).
+	return len("\n\n") + len(formatPrepRefs(missionID, []string{"reserved"}, 0)) + 4
+}
+
+func finalizePromptBudget(preamble, prompt, bodyWithRefs, missionID string, confirmedPrepIDs []string, reserveLen int) string {
+	full := agentprofiles.InjectPreamble(preamble, bodyWithRefs)
+	if len(full)+reserveLen > agentprofiles.MaxPromptBytes && len(confirmedPrepIDs) > 0 {
+		compactBody := agentprofiles.InjectPreamble(prompt, formatPrepRefs(missionID, confirmedPrepIDs, 0))
+		full = agentprofiles.InjectPreamble(preamble, compactBody)
+	}
+
+	if reserveLen > 0 && len(full)+reserveLen > agentprofiles.MaxPromptBytes {
+		full += strings.Repeat(" ", reserveLen)
+	}
+
+	return full
 }
 
 func (h *Handler) launchImmediate(ctx context.Context, t turn) (api.MissionView, bool, error) {
@@ -715,6 +804,7 @@ func (h *Handler) decideStop(missionID string) (api.MissionView, mission.StopDec
 // stopped also when Rex does not close its pane: its agent may then still run.
 func (h *Handler) stopHere(ctx context.Context, missionID string) (api.MissionView, error) {
 	h.passQueued(missionID, true) // first: from here on the queue does not start it
+	h.cancelPrep(missionID)
 
 	defer func() {
 		h.passQueued(missionID, false)

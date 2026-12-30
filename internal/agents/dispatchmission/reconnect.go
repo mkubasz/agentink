@@ -398,7 +398,7 @@ func (h *Handler) reopenPrompt(ctx context.Context, prof profiles.ProfileConfig,
 		SpecsDir:    proj.SpecsDir,
 		SpecID:      m.SpecID,
 		Workflow:    workflow,
-	}, prompt)
+	}, prompt, m.MissionID, false, nil)
 
 	return prompt
 }

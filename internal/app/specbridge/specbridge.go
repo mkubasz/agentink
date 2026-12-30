@@ -1,7 +1,10 @@
-// Package specbridge adapts a profile's inbox to what the spec flow asks of it.
+// Package specbridge adapts a profile's inbox and active missions to what the spec flow asks of it.
 package specbridge
 
 import (
+	"time"
+
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
@@ -44,4 +47,38 @@ func (a Questions) OpenCriticalCountsBySpec() map[string]int {
 	}
 
 	return counts
+}
+
+// Missions computes linked-mission overlays for spec cards without introducing
+// cross-context imports or a cycle with dispatchmission (ADR 0001, ADR 0077).
+type Missions struct {
+	Missions *mission.Missions
+	Qs       *inboxdomain.Questions
+	Now      func() time.Time
+}
+
+// Overlays returns active mission overlays keyed by "<project>/<specID>".
+func (m Missions) Overlays() map[string]api.SpecMissionOverlay {
+	return mission.ComputeOverlay(m.Missions, m.openPrepCount, m.now())
+}
+
+// OverlayFor returns the active mission overlay for one (project, specID).
+func (m Missions) OverlayFor(project, specID string) *api.SpecMissionOverlay {
+	return mission.ComputeOverlayFor(m.Missions, m.openPrepCount, m.now(), project, specID)
+}
+
+func (m Missions) now() time.Time {
+	if m.Now != nil {
+		return m.Now().UTC()
+	}
+
+	return time.Now().UTC()
+}
+
+func (m Missions) openPrepCount(missionID string) int {
+	if m.Qs == nil || missionID == "" {
+		return 0
+	}
+
+	return len(m.Qs.Rows(inboxdomain.InboxFilter{MissionID: missionID, Status: "pending"}, nil))
 }

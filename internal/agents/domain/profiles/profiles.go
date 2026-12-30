@@ -30,24 +30,32 @@ const (
 
 	maxConfigBytes = 262144
 	forbiddenFlag  = "--dangerously-skip-permissions"
+	flagPrint      = "--print"
+	modePlan       = "plan"
 )
 
 // ProfileConfig describes one operator-allowlisted agent CLI profile.
 type ProfileConfig struct {
-	ID               string            `json:"id"`
-	Label            string            `json:"label,omitempty"`
-	Binary           string            `json:"binary"`
-	Args             []string          `json:"args,omitempty"`
-	PromptFlag       string            `json:"prompt_flag,omitempty"`
-	PromptFlagEquals bool              `json:"prompt_flag_equals,omitempty"`
-	ModelFlag        string            `json:"model_flag,omitempty"`
-	EffortFlag       string            `json:"effort_flag,omitempty"`
-	DefaultModel     string            `json:"default_model,omitempty"`
-	DefaultEffort    string            `json:"default_effort,omitempty"`
-	DefaultWorkflow  string            `json:"default_workflow,omitempty"`
-	AllowedModels    []string          `json:"allowed_models,omitempty"`
-	AllowedEfforts   []string          `json:"allowed_efforts,omitempty"`
-	Env              map[string]string `json:"env,omitempty"`
+	ID                       string            `json:"id"`
+	Label                    string            `json:"label,omitempty"`
+	Binary                   string            `json:"binary"`
+	Args                     []string          `json:"args,omitempty"`
+	PromptFlag               string            `json:"prompt_flag,omitempty"`
+	PromptFlagEquals         bool              `json:"prompt_flag_equals,omitempty"`
+	AutoExitArgs             []string          `json:"auto_exit_args,omitempty"`
+	AutoExitPromptFlag       string            `json:"auto_exit_prompt_flag,omitempty"`
+	AutoExitPromptFlagEquals bool              `json:"auto_exit_prompt_flag_equals,omitempty"`
+	PrepArgs                 []string          `json:"prep_args,omitempty"`
+	PrepPromptFlag           string            `json:"prep_prompt_flag,omitempty"`
+	PrepPromptFlagEquals     bool              `json:"prep_prompt_flag_equals,omitempty"`
+	ModelFlag                string            `json:"model_flag,omitempty"`
+	EffortFlag               string            `json:"effort_flag,omitempty"`
+	DefaultModel             string            `json:"default_model,omitempty"`
+	DefaultEffort            string            `json:"default_effort,omitempty"`
+	DefaultWorkflow          string            `json:"default_workflow,omitempty"`
+	AllowedModels            []string          `json:"allowed_models,omitempty"`
+	AllowedEfforts           []string          `json:"allowed_efforts,omitempty"`
+	Env                      map[string]string `json:"env,omitempty"`
 	// PermissionKeys answer the agent's own permission menu, QuestionKeys an
 	// owner question in its TUI, and SubagentPermissionKeys a subagent's tool
 	// call waiting in the root pane. Empty: the hub offers text replies only.
@@ -121,15 +129,20 @@ type Catalog struct {
 // and full model ids, which pin a version.
 func DefaultProfilesCatalog() *Catalog {
 	agy := ProfileConfig{
-		ID:               DefaultProfileID,
-		Label:            "Antigravity CLI",
-		Binary:           "agy",
-		PromptFlag:       "--prompt-interactive",
-		PromptFlagEquals: true,
-		ModelFlag:        "--model",
-		EffortFlag:       "--effort",
-		DefaultModel:     "gemini-4-neon-high",
-		DefaultEffort:    effortHigh,
+		ID:                       DefaultProfileID,
+		Label:                    "Antigravity CLI",
+		Binary:                   DefaultProfileID,
+		PromptFlag:               "--prompt-interactive",
+		PromptFlagEquals:         true,
+		AutoExitPromptFlag:       flagPrint,
+		AutoExitPromptFlagEquals: true,
+		PrepArgs:                 []string{"--mode", modePlan, "--output-format", "text"},
+		PrepPromptFlag:           flagPrint,
+		PrepPromptFlagEquals:     true,
+		ModelFlag:                "--model",
+		EffortFlag:               "--effort",
+		DefaultModel:             "gemini-4-neon-high",
+		DefaultEffort:            effortHigh,
 		AllowedModels: []string{
 			"gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
 			"gemini-4-carbon-high", "gemini-4-carbon-medium", "gemini-4-carbon-low",
@@ -150,13 +163,16 @@ func DefaultProfilesCatalog() *Catalog {
 	}
 
 	pi := ProfileConfig{
-		ID:            "pi",
-		Label:         "Pi Coding Agent",
-		Binary:        "pi",
-		ModelFlag:     "--model",
-		EffortFlag:    "--thinking",
-		DefaultModel:  "gemini-4-neon",
-		DefaultEffort: effortHigh,
+		ID:             "pi",
+		Label:          "Pi Coding Agent",
+		Binary:         "pi",
+		AutoExitArgs:   []string{"-p"},
+		PrepArgs:       []string{"--no-session", "--tools", "read,grep,find,ls"},
+		PrepPromptFlag: "-p",
+		ModelFlag:      "--model",
+		EffortFlag:     "--thinking",
+		DefaultModel:   "gemini-4-neon",
+		DefaultEffort:  effortHigh,
 		AllowedModels: []string{
 			"gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-3.5-flash-lite",
 			"google-ai-ultra/gemini-4-neon", "google-ai-ultra/gemini-4-carbon",
@@ -166,9 +182,19 @@ func DefaultProfilesCatalog() *Catalog {
 	}
 
 	claude := ProfileConfig{
-		ID:             activity.AgentClaude,
-		Label:          "Claude Code",
-		Binary:         "claude",
+		ID:           activity.AgentClaude,
+		Label:        "Claude Code",
+		Binary:       activity.AgentClaude,
+		AutoExitArgs: []string{"-p"},
+		PrepArgs: []string{
+			"-p",
+			"--no-session-persistence",
+			"--permission-mode", modePlan,
+			"--permission-prompts", "none",
+			"--disallowedTools", "Edit,Write,NotebookEdit,Bash",
+			"--strict-mcp-config",
+			"--mcp-config", `{"mcpServers":{}}`,
+		},
 		ModelFlag:      "--model",
 		EffortFlag:     "--effort",
 		DefaultModel:   "opus",
@@ -257,15 +283,17 @@ func validateProfileConfig(p *ProfileConfig) error {
 		return err
 	}
 
-	for _, s := range []string{p.PromptFlag, p.ModelFlag, p.EffortFlag, p.DefaultModel, p.DefaultEffort} {
+	for _, s := range []string{p.PromptFlag, p.AutoExitPromptFlag, p.PrepPromptFlag, p.ModelFlag, p.EffortFlag, p.DefaultModel, p.DefaultEffort} {
 		if err := checkNoForbiddenFlag(s); err != nil {
 			return err
 		}
 	}
 
-	for _, a := range p.Args {
-		if err := checkNoForbiddenFlag(a); err != nil {
-			return err
+	for _, list := range [][]string{p.Args, p.AutoExitArgs, p.PrepArgs} {
+		for _, a := range list {
+			if err := checkNoForbiddenFlag(a); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -341,6 +369,8 @@ func (c *Catalog) Summaries() []api.ProfileSummary {
 type CommandOptions struct {
 	SkipPermissions bool
 	ResumeSessionID string
+	AutoExit        bool
+	PreClarify      bool
 }
 
 // BuildCommand validates inputs against the allowlisted profile and constructs
@@ -351,7 +381,7 @@ func (c *Catalog) BuildCommand(profileID, model, effort, prompt string) (Profile
 
 // BuildCommandWithOptions validates inputs against the allowlisted profile and
 // constructs the shell-free argv slice and environment map, optionally appending
-// the profile's auto-approve permissions flag when explicitly requested.
+// auto-exit, read-only pre-clarification, or skip-permissions flags (ADR 0077).
 func (c *Catalog) BuildCommandWithOptions(
 	profileID, model, effort, prompt string,
 	opts CommandOptions,
@@ -361,12 +391,16 @@ func (c *Catalog) BuildCommandWithOptions(
 		return ProfileConfig{}, nil, nil, err
 	}
 
+	if opts.AutoExit && !opts.PreClarify && supportsSkipPermissions(p) && !opts.SkipPermissions {
+		return ProfileConfig{}, nil, nil, runtime.ErrAutoExitRequiresSkipPermissions
+	}
+
 	effModel, effEffort, err := resolveLaunchValues(p, model, effort, prompt)
 	if err != nil {
 		return ProfileConfig{}, nil, nil, err
 	}
 
-	argv := make([]string, 0, 1+len(p.Args)+7)
+	argv := make([]string, 0, 1+len(p.Args)+16)
 	argv = append(argv, p.Binary)
 	argv = append(argv, p.Args...)
 
@@ -378,16 +412,10 @@ func (c *Catalog) BuildCommandWithOptions(
 		argv = append(argv, p.EffortFlag, effEffort)
 	}
 
-	if opts.SkipPermissions && supportsSkipPermissions(p) {
-		argv = append(argv, forbiddenFlag)
-	}
-
-	argv, err = appendResumeArgs(argv, p, opts.ResumeSessionID)
+	argv, err = appendModeArgs(argv, p, prompt, opts)
 	if err != nil {
 		return ProfileConfig{}, nil, nil, err
 	}
-
-	argv = appendPromptArg(argv, p, prompt)
 
 	var env map[string]string
 	if len(p.Env) > 0 {
@@ -396,6 +424,74 @@ func (c *Catalog) BuildCommandWithOptions(
 	}
 
 	return p, argv, env, nil
+}
+
+func appendModeArgs(argv []string, p ProfileConfig, prompt string, opts CommandOptions) ([]string, error) {
+	if opts.PreClarify {
+		prepArgs, prepFlag, prepEq := effectivePrepArgs(p)
+		argv = append(argv, prepArgs...)
+
+		return appendPromptWithFlag(argv, prepFlag, prepEq, prompt), nil
+	}
+
+	if opts.SkipPermissions && supportsSkipPermissions(p) {
+		argv = append(argv, forbiddenFlag)
+	}
+
+	if opts.AutoExit {
+		autoArgs, autoFlag, autoEq := effectiveAutoExitArgs(p)
+		argv = append(argv, autoArgs...)
+
+		var err error
+		if argv, err = appendResumeArgs(argv, p, opts.ResumeSessionID); err != nil {
+			return nil, err
+		}
+
+		return appendPromptWithFlag(argv, autoFlag, autoEq, prompt), nil
+	}
+
+	var err error
+	if argv, err = appendResumeArgs(argv, p, opts.ResumeSessionID); err != nil {
+		return nil, err
+	}
+
+	return appendPromptArg(argv, p, prompt), nil
+}
+
+func effectiveAutoExitArgs(p ProfileConfig) (args []string, promptFlag string, equals bool) {
+	if len(p.AutoExitArgs) > 0 || p.AutoExitPromptFlag != "" {
+		return p.AutoExitArgs, p.AutoExitPromptFlag, p.AutoExitPromptFlagEquals
+	}
+
+	switch strings.ToLower(filepath.Base(p.Binary)) {
+	case DefaultProfileID:
+		return nil, flagPrint, true
+	case activity.AgentClaude, "pi":
+		return []string{"-p"}, "", false
+	default:
+		return nil, p.PromptFlag, p.PromptFlagEquals
+	}
+}
+
+func effectivePrepArgs(p ProfileConfig) (args []string, promptFlag string, equals bool) {
+	if len(p.PrepArgs) > 0 || p.PrepPromptFlag != "" {
+		return p.PrepArgs, p.PrepPromptFlag, p.PrepPromptFlagEquals
+	}
+
+	switch strings.ToLower(filepath.Base(p.Binary)) {
+	case DefaultProfileID:
+		return []string{"--mode", modePlan, "--output-format", "text"}, flagPrint, true
+	case activity.AgentClaude:
+		return []string{
+			"-p", "--no-session-persistence", "--permission-mode", modePlan, "--permission-prompts", "none",
+			"--disallowedTools", "Edit,Write,NotebookEdit,Bash",
+			"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
+		}, "", false
+	case "pi":
+		return []string{"--no-session", "--tools", "read,grep,find,ls"}, "-p", false
+	default:
+		return nil, p.PromptFlag, p.PromptFlagEquals
+	}
 }
 
 // resolveLaunchValues validates the prompt and resolves the effective model and
@@ -440,12 +536,12 @@ func appendResumeArgs(argv []string, p ProfileConfig, sessionID string) ([]strin
 func supportsSkipPermissions(p ProfileConfig) bool {
 	base := strings.ToLower(filepath.Base(p.Binary))
 
-	return base == "agy" || base == "claude"
+	return base == DefaultProfileID || base == activity.AgentClaude
 }
 
 func resumeSessionFlag(p ProfileConfig) string {
 	switch strings.ToLower(filepath.Base(p.Binary)) {
-	case "agy", "claude":
+	case DefaultProfileID, activity.AgentClaude:
 		return "--resume"
 	case "pi":
 		return "--session"
@@ -492,15 +588,19 @@ func validateProfileValue(val, def string, allowlist []string, name string) (str
 }
 
 func appendPromptArg(argv []string, p ProfileConfig, prompt string) []string {
+	return appendPromptWithFlag(argv, p.PromptFlag, p.PromptFlagEquals, prompt)
+}
+
+func appendPromptWithFlag(argv []string, flag string, equals bool, prompt string) []string {
 	if prompt == "" {
 		return argv
 	}
 
 	switch {
-	case p.PromptFlag != "" && p.PromptFlagEquals:
-		return append(argv, p.PromptFlag+"="+prompt)
-	case p.PromptFlag != "":
-		return append(argv, p.PromptFlag, prompt)
+	case flag != "" && equals:
+		return append(argv, flag+"="+prompt)
+	case flag != "":
+		return append(argv, flag, prompt)
 	default:
 		return append(argv, "--", prompt)
 	}

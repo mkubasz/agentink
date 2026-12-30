@@ -79,6 +79,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0074](0074-checks-run-in-the-checkout-results-live-in-the-hub.md) | Checks run in the checkout, their results live in the hub, and two moves ask for them | accepted |
 | [0075](0075-improvement-runs-with-a-writer-and-a-judge.md) | Orders improves specs and prompts with a writer, a separate judge and the owner's decisions | accepted |
 | [0076](0076-align-evidence-and-improvement-to-multi-profile-hub.md) | Align INK-2 evidence, improvement runs, and remote/desktop boundaries to the multi-profile hub | accepted |
+| [0077](0077-dependency-aware-mission-queue-pre-clarify-and-declarative-spec-flow.md) | Dependency-aware mission queue, read-only pre-clarification, and declarative `.agentink/` spec-flow | proposed |
 
 ## Template
 

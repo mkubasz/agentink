@@ -111,6 +111,14 @@ type LaunchMissionRequest struct {
 	ShareFolder bool `json:"share_folder,omitempty"`
 	// Worktree gives the mission a directory and a branch of its own.
 	Worktree bool `json:"worktree,omitempty"`
+	// DependsOn lists upstream mission IDs that must finish cleanly before launch.
+	DependsOn []string `json:"depends_on,omitempty"`
+	// NotBefore delays launch until this UTC timestamp (RFC 3339).
+	NotBefore *time.Time `json:"not_before,omitempty"`
+	// PreClarify runs read-only pre-clarification before execution dispatch.
+	PreClarify bool `json:"pre_clarify,omitempty"`
+	// AutoExit runs the profile in non-interactive print/exit-0 mode when allowed.
+	AutoExit bool `json:"auto_exit,omitempty"`
 }
 
 // MissionWait is why a mission is still in the queue. Reason is folder, with the
@@ -217,6 +225,16 @@ type MissionView struct {
 	StartedAt *time.Time `json:"started_at,omitempty"`
 	// WaitsFor is set for a queued mission only, as the queue is now.
 	WaitsFor *MissionWait `json:"waits_for,omitempty"`
+	// DependsOn, NotBefore, PreClarify, AutoExit, and Prep* describe queue dependencies,
+	// scheduling, unattended mode, and two-stage read-only pre-clarification state (ADR 0077).
+	DependsOn       []string   `json:"depends_on,omitempty"`
+	NotBefore       *time.Time `json:"not_before,omitempty"`
+	PreClarify      bool       `json:"pre_clarify,omitempty"`
+	AutoExit        bool       `json:"auto_exit,omitempty"`
+	PrepState       string     `json:"prep_state,omitempty"`
+	PrepRoundID     string     `json:"prep_round_id,omitempty"`
+	PrepQuestionIDs []string   `json:"prep_question_ids,omitempty"`
+	PrepError       string     `json:"prep_error,omitempty"`
 	// ActivityState is what the agent is doing now (ADR 0016): working,
 	// awaiting_permission, awaiting_prompt or ended; empty before any hook.
 	ActivityState  string `json:"activity_state,omitempty"`
@@ -315,8 +333,11 @@ type ReopenMissionRequest struct {
 }
 
 // RequeueMissionRequest is POST /v1/missions/{id}/requeue: what a waiting mission
-// should not wait for any more.
+// should not wait for any more, or how its schedule or prep should change.
 type RequeueMissionRequest struct {
-	ShareFolder bool `json:"share_folder,omitempty"`
-	Worktree    bool `json:"worktree,omitempty"`
+	ShareFolder    bool       `json:"share_folder,omitempty"`
+	Worktree       bool       `json:"worktree,omitempty"`
+	NotBefore      *time.Time `json:"not_before,omitempty"`
+	ClearNotBefore bool       `json:"clear_not_before,omitempty"`
+	RetryPrep      bool       `json:"retry_prep,omitempty"`
 }

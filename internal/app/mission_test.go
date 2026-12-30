@@ -187,8 +187,8 @@ func assertRestartReconcileAndAllowAnyRefusal(t *testing.T, cfg config.Config, d
 	for _, path := range []string{"/v1/missions", "/v1/missions/preview", "/v1/projects/demo/missions", "/v1/projects/demo/missions/preview", "/v1/missions/m1/requeue", "/v1/missions/m1/release"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8090"+path, bytes.NewBufferString(`{"prompt":"x"}`))
-		req.Host = "127.0.0.1:8090"
-		req.RemoteAddr = "127.0.0.1:54321"
+		req.Host = testLoopbackHost
+		req.RemoteAddr = testLoopbackRemote
 		req.Header.Set("Content-Type", "application/json")
 		a2.WebHandler().ServeHTTP(rec, req)
 
@@ -336,5 +336,94 @@ func TestApp_SecondMissionOfAFolderWaitsForTheOwner(t *testing.T) {
 	rec = doTCPRequest(t, a.Handler(), http.MethodPost, "/v1/missions/"+second.MissionID+"/requeue", []byte(`{"share_folder":true}`), testContentJSON)
 	if rec.Code != http.StatusConflict {
 		t.Errorf("requeue of a running mission on the socket = %d: %s, want 409", rec.Code, rec.Body)
+	}
+}
+
+func TestFinishMission_LocalLaunchGuardRefusesRemote(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	fakeRex := writeFakeRexAPI(t, t.TempDir())
+
+	// 1. HTTPAllowAny=true refuses POST /v1/missions/{id}/finish on WebHandler with 403.
+	aAllowAny, err := app.New(config.Config{
+		DataDir: t.TempDir(), RenderOff: true, RexBin: fakeRex,
+		EnableAgentLaunch: true, HTTPAllowAny: true,
+	}, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("app.New allowAny: %v", err)
+	}
+
+	t.Cleanup(func() { _ = aAllowAny.Close() })
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://"+testLoopbackHost+"/v1/missions/m1/finish", http.NoBody)
+	req.Host = testLoopbackHost
+	req.RemoteAddr = testLoopbackRemote
+	req.Header.Set("Content-Type", testContentJSON)
+	aAllowAny.WebHandler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("WebHandler finish with HTTPAllowAny=true = %d, want 403", rec.Code)
+	}
+
+	// 2. Non-loopback RemoteAddr refuses POST /v1/missions/{id}/finish on WebHandler with 403.
+	aLocal, err := app.New(config.Config{
+		DataDir: t.TempDir(), RenderOff: true, RexBin: fakeRex,
+		EnableAgentLaunch: true,
+	}, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("app.New local: %v", err)
+	}
+
+	t.Cleanup(func() { _ = aLocal.Close() })
+
+	recNonLoop := httptest.NewRecorder()
+	reqNonLoop := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://"+testLoopbackHost+"/v1/missions/m1/finish", http.NoBody)
+	reqNonLoop.Host = testLoopbackHost
+	reqNonLoop.RemoteAddr = "192.0.2.50:54321"
+	reqNonLoop.Header.Set("Content-Type", testContentJSON)
+	aLocal.WebHandler().ServeHTTP(recNonLoop, reqNonLoop)
+
+	if recNonLoop.Code != http.StatusForbidden {
+		t.Fatalf("WebHandler finish from non-loopback = %d, want 403", recNonLoop.Code)
+	}
+
+	// 3. RemoteHandler (bearer-authenticated remote client) refuses finish with 403.
+	srv := httptest.NewServer(aLocal.Handler())
+	t.Cleanup(srv.Close)
+
+	c := client.NewHTTP(srv.URL, srv.Client())
+
+	dev, err := c.AddDevice(ctx, api.AddDeviceRequest{Name: "tablet", Kind: "client"})
+	if err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+
+	recRem := httptest.NewRecorder()
+	reqRem := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://"+testLoopbackHost+"/v1/missions/m1/finish", http.NoBody)
+	reqRem.Host = testLoopbackHost
+	reqRem.RemoteAddr = testLoopbackRemote
+	reqRem.Header.Set("Content-Type", testContentJSON)
+	reqRem.Header.Set("Authorization", "Bearer "+dev.Token)
+	aLocal.RemoteHandler().ServeHTTP(recRem, reqRem)
+
+	if recRem.Code != http.StatusForbidden {
+		t.Fatalf("RemoteHandler finish = %d, want 403", recRem.Code)
+	}
+
+	// 4. Loopback WebHandler succeeds for a running local mission.
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProjectDemo, Path: t.TempDir()}); err != nil {
+		t.Fatalf("RegisterProject: %v", err)
+	}
+
+	m, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{Prompt: "finish me"})
+	if err != nil || m.Status != mission.MissionStatusRunning {
+		t.Fatalf("LaunchMission = (%+v, %v)", m, err)
+	}
+
+	recOK := doTCPRequest(t, aLocal.WebHandler(), http.MethodPost, "/v1/missions/"+m.MissionID+"/finish", nil, testContentJSON)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("loopback WebHandler finish = %d: %s, want 200", recOK.Code, recOK.Body)
 	}
 }

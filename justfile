@@ -872,6 +872,215 @@ smoke-worktree-claude: build
     AFTER=$(git -C "$REPO" status --porcelain)
     [ "$AFTER" = "$BEFORE" ] || { echo "smoke-worktree-claude: the project folder was changed: was [$BEFORE], is [$AFTER]" >&2; exit 1; }
 
+# Free macOS Rex rehearsal for INK-73 (G10): A (worktree) commits and calls `agentink-cli mission finish`,
+# unblocking dependent C which branches from clean `agentink/<A>` without auto-merge and zero LLM tokens.
+smoke-queue-rehearsal: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p .data/qa/INK-73
+    TMP=$(mktemp -d /private/tmp/ink73-rex.XXXXXX)
+    SOCK="$TMP/agentinkd.sock"; REPO="$TMP/demo"; OUT=".data/qa/INK-73/smoke-queue-rehearsal.txt"
+    agentink-cli() { ./.bin/cli/agentink-cli --socket "$SOCK" "$@"; }
+    dump_diag() {
+      {
+        echo "=== smoke-queue-rehearsal DIAGNOSTICS ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
+        echo "--- missions ---"
+        agentink-cli mission ls --project demo --json 2>&1 || true
+        echo "--- rex capture ---"
+        rex --autostart=false capture -s agentink-demo 2>&1 | tail -80 || true
+        echo "--- agentinkd.log (tail 80) ---"
+        tail -80 "$TMP/agentinkd.log" 2>&1 || true
+      } | tee "$OUT" >&2
+    }
+    cleanup() {
+      rex --autostart=false kill agentink-demo >/dev/null 2>&1 || true
+      if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi
+      rm -rf "$TMP"
+    }
+    trap cleanup EXIT
+    rex --autostart=false kill agentink-demo >/dev/null 2>&1 || true
+    git init -q -b main "$REPO"
+    git -C "$REPO" config user.name smoke; git -C "$REPO" config user.email smoke@example.invalid; git -C "$REPO" config commit.gpgsign false
+    printf '# demo\n' >"$REPO/README.md"; git -C "$REPO" add -A; git -C "$REPO" commit -qm base
+    CLI_ABS="$PWD/.bin/cli/agentink-cli"
+    cat >"$TMP/rehearsal-agent.sh" <<AGENT
+    #!/usr/bin/env bash
+    set -euo pipefail
+    PROMPT="\${2:-}"
+    MID="\$(git rev-parse --abbrev-ref HEAD | sed 's|^agentink/||')"
+    case "\$PROMPT" in
+      *REHEARSAL_STEP=A*)
+        printf 'from-A\n' > a.txt
+        git add a.txt
+        git commit -qm 'feat: A'
+        ;;
+      *REHEARSAL_STEP=C*)
+        test -f a.txt
+        printf 'from-C\n' > c.txt
+        git add c.txt
+        git commit -qm 'feat: C'
+        ;;
+      *)
+        echo "unexpected rehearsal prompt" >&2
+        exit 3
+        ;;
+    esac
+    exec "$CLI_ABS" --socket "$SOCK" mission finish "\$MID"
+    AGENT
+    chmod +x "$TMP/rehearsal-agent.sh"
+    cat >"$TMP/profiles.json" <<EOF
+    {
+      "profiles": [
+        {
+          "id": "shell-rehearsal",
+          "label": "Shell Rehearsal",
+          "binary": "$TMP/rehearsal-agent.sh",
+          "args": [],
+          "prompt_flag": "--prompt",
+          "default_model": "",
+          "default_effort": ""
+        }
+      ]
+    }
+    EOF
+    ./.bin/daemon/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --profiles-file "$TMP/profiles.json" --enable-agent-launch >"$TMP/agentinkd.log" 2>&1 &
+    INKD_PID=$!
+    for _ in $(seq 1 50); do [ -S "$SOCK" ] && break; sleep 0.1; done
+    agentink-cli project add "$REPO" --slug demo --orchestrator rex --json >/dev/null
+    MID_A=$(agentink-cli mission launch --project demo --profile shell-rehearsal --worktree --idempotency-key reh-a "REHEARSAL_STEP=A" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    MID_C=$(agentink-cli mission launch --project demo --profile shell-rehearsal --worktree --depends-on "$MID_A" --idempotency-key reh-c "REHEARSAL_STEP=C" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    ST_C=""
+    for _ in $(seq 1 60); do
+      ST_C=$(agentink-cli mission ls --project demo --json | python3 -c "import json,sys; ms=json.load(sys.stdin); m=[x for x in ms if x['mission_id']=='$MID_C']; print(m[0]['status'] if m else '')")
+      [ "$ST_C" = "finished" ] && break
+      [ "$ST_C" = "failed" ] && { echo "smoke-queue-rehearsal: C failed" >&2; dump_diag; exit 1; }
+      sleep 0.5
+    done
+    [ "$ST_C" = "finished" ] || { echo "smoke-queue-rehearsal: timed out waiting for C to finish (status=$ST_C)" >&2; dump_diag; exit 1; }
+    {
+      echo "=== smoke-queue-rehearsal ($(date -u +%Y-%m-%dT%H:%M:%SZ)) A=$MID_A C=$MID_C ==="
+      echo "main HEAD: $(git -C "$REPO" rev-parse --short main)"
+      echo "agentink/$MID_A commits:"
+      git -C "$REPO" log --format='  %h %s' "main..agentink/$MID_A"
+      echo "agentink/$MID_C commits:"
+      git -C "$REPO" log --format='  %h %s' "main..agentink/$MID_C"
+    } | tee "$OUT"
+    [ "$(git -C "$REPO" rev-list --count "main..agentink/$MID_A")" -eq 1 ]
+    [ "$(git -C "$REPO" rev-list --count "agentink/$MID_A..agentink/$MID_C")" -eq 1 ]
+    [ "$(git -C "$REPO" status --porcelain)" = "" ]
+    echo "smoke-queue-rehearsal: PASS (evidence: $OUT)"
+
+# Owner-started paid live CLI smoke for INK-73 (G11): read-only pre-clarify -> Inbox answer -> dependent execution (Guardrail #13) -> mission finish.
+smoke-queue-live profile="claude": build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p .data/qa/INK-73
+    TMP=$(mktemp -d /private/tmp/ink73-live.XXXXXX)
+    SOCK="$TMP/agentinkd.sock"; REPO="$TMP/demo"; OUT=".data/qa/INK-73/smoke-queue-live-$(date +%Y%m%d-%H%M%S).txt"
+    agentink-cli() { ./.bin/cli/agentink-cli --socket "$SOCK" "$@"; }
+    cleanup() {
+      rex --autostart=false kill agentink-demo >/dev/null 2>&1 || true
+      if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi
+      rm -rf "$TMP"
+    }
+    trap cleanup EXIT
+    rex --autostart=false kill agentink-demo >/dev/null 2>&1 || true
+    git init -q -b main "$REPO"
+    git -C "$REPO" config user.name smoke; git -C "$REPO" config user.email smoke@example.invalid; git -C "$REPO" config commit.gpgsign false
+    printf '# demo\n' >"$REPO/README.md"; git -C "$REPO" add -A; git -C "$REPO" commit -qm base
+    REAL_REX=$(command -v rex)
+    REX_TRACE_DIR="$TMP/rex-trace"
+    mkdir -p "$REX_TRACE_DIR"
+    cat >"$TMP/rex-trace.sh" <<REXWRAP
+    #!/usr/bin/env bash
+    CALL_FILE=\$(mktemp "$REX_TRACE_DIR/call.XXXXXX")
+    printf '%s ' "\$@" > "\$CALL_FILE"
+    printf '\n' >> "\$CALL_FILE"
+    if [ "\$#" -gt 0 ] && [ "\${@: -1}" = "-" ]; then
+      STDIN_TMP=\$(mktemp "$REX_TRACE_DIR/stdin.XXXXXX")
+      cat > "\$STDIN_TMP"
+      exec "$REAL_REX" "\$@" < "\$STDIN_TMP"
+    fi
+    exec "$REAL_REX" "\$@"
+    REXWRAP
+    chmod +x "$TMP/rex-trace.sh"
+    PATH="$PWD/.bin/cli:$PATH" AGENTINK_BIN="$PWD/.bin/cli/agentink-cli" ./.bin/daemon/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen 127.0.0.1:0 --webdav-listen off --render off --obsidian-backup off --rex-bin "$TMP/rex-trace.sh" --enable-agent-launch >"$TMP/agentinkd.log" 2>&1 &
+    INKD_PID=$!
+    for _ in $(seq 1 50); do [ -S "$SOCK" ] && grep -q 'web api at ' "$TMP/agentinkd.log" && break; sleep 0.1; done
+    HTTP_URL=$(grep -m1 'web api at ' "$TMP/agentinkd.log" | awk '{print $4}')
+    [ -n "$HTTP_URL" ] || { echo "smoke-queue-live: agentinkd did not print web api URL" >&2; cat "$TMP/agentinkd.log" >&2; exit 1; }
+    agentink-cli project add "$REPO" --slug demo --orchestrator rex --json >/dev/null
+    MID=$(agentink-cli mission launch --project demo --profile "{{profile}}" --pre-clarify --worktree --skip-permissions --idempotency-key live-prep \
+      "Ask the owner one clarifying decision (options A: alpha, B: beta) about which greeting to put in greeting.txt, then once answered read the confirmed answer via agentink-cli answer <id> --json, write greeting.txt, commit it, and run agentink-cli mission finish." --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    echo "smoke-queue-live: launched $MID (profile={{profile}}), waiting for pre-clarify..." | tee "$OUT"
+    PREP_STATE=""
+    QIDS=""
+    for _ in $(seq 1 90); do
+      INFO=$(agentink-cli mission ls --project demo --json | python3 -c "import json,sys; ms=json.load(sys.stdin); m=[x for x in ms if x['mission_id']=='$MID'][0]; print(m.get('prep_state',''), ','.join(m.get('prep_question_ids') or []), m.get('prep_error',''))")
+      PREP_STATE=$(printf '%s' "$INFO" | awk '{print $1}')
+      QIDS=$(printf '%s' "$INFO" | awk '{print $2}')
+      echo "  prep: $INFO" | tee -a "$OUT"
+      [ "$PREP_STATE" = "ready" ] && break
+      [ "$PREP_STATE" = "failed" ] && { echo "smoke-queue-live: prep failed ($INFO)" | tee -a "$OUT" >&2; exit 1; }
+      sleep 2
+    done
+    [ "$PREP_STATE" = "ready" ] || { echo "smoke-queue-live: timed out waiting for pre-clarify (state=$PREP_STATE)" | tee -a "$OUT" >&2; exit 1; }
+    [ -n "$QIDS" ] || { echo "smoke-queue-live: expected >=1 Inbox question from pre-clarify" | tee -a "$OUT" >&2; exit 1; }
+    SECRET_MARKER="smoke-answer-marker-alpha"
+    IFS=',' read -r -a QARR <<< "$QIDS"
+    for QID in "${QARR[@]}"; do
+      CRIT=$(curl -fsS "$HTTP_URL/v1/questions/$QID" | python3 -c 'import json,sys; print("1" if json.load(sys.stdin).get("critical") else "0")')
+      if [ "$CRIT" = "1" ]; then
+        FIELDS="{\"choice\":{\"kind\":\"choice\",\"value\":\"A\",\"confirmed\":true},\"stamp\":{\"kind\":\"stamp\",\"value\":true,\"confirmed\":true}}"
+      else
+        FIELDS="{\"choice\":{\"kind\":\"choice\",\"value\":\"A\",\"confirmed\":true}}"
+      fi
+      curl -fsS -X POST "$HTTP_URL/v1/questions/$QID/answer" -H 'Content-Type: application/json' \
+        -d "{\"question_rev\":1,\"fields\":$FIELDS,\"words\":\"$SECRET_MARKER\"}" >/dev/null
+      echo "  confirmed question $QID (critical=$CRIT)" | tee -a "$OUT"
+    done
+    ST_FINAL=""
+    for _ in $(seq 1 120); do
+      ST_FINAL=$(agentink-cli mission ls --project demo --json | python3 -c "import json,sys; ms=json.load(sys.stdin); m=[x for x in ms if x['mission_id']=='$MID'][0]; print(m.get('status',''))")
+      [ "$ST_FINAL" = "finished" ] && break
+      [ "$ST_FINAL" = "failed" ] && { echo "smoke-queue-live: execution failed" | tee -a "$OUT" >&2; cat "$TMP/agentinkd.log" >&2; exit 1; }
+      sleep 2
+    done
+    [ "$ST_FINAL" = "finished" ] || { echo "smoke-queue-live: timed out waiting for mission finish (status=$ST_FINAL)" | tee -a "$OUT" >&2; exit 1; }
+    # Verify Guardrail #13 on decoded rex API stdin payloads: launched prompt carries
+    # pre-clarification question_id refs and never raw owner answer text.
+    python3 - "$REX_TRACE_DIR" "$QIDS" "$SECRET_MARKER" <<'PY'
+    import glob, json, os, sys
+    trace_dir, qids_csv, secret = sys.argv[1], sys.argv[2], sys.argv[3]
+    qids = [q for q in qids_csv.split(",") if q]
+    payloads = []
+    for path in sorted(glob.glob(os.path.join(trace_dir, "*"))):
+        raw = open(path, "r", encoding="utf-8", errors="replace").read()
+        if secret in raw:
+            sys.exit(f"Guardrail #13 violation: raw owner answer leaked in {path}")
+        if os.path.basename(path).startswith("stdin."):
+            try:
+                decoded = json.dumps(json.loads(raw), ensure_ascii=False)
+            except Exception:
+                decoded = raw
+            if secret in decoded:
+                sys.exit(f"Guardrail #13 violation: raw owner answer leaked in decoded payload {path}")
+            payloads.append(decoded)
+    joined = "\n".join(payloads)
+    has_compact = "agentink-cli mission resume " in joined
+    if "Pre-clarification answers (read via agentink-cli answer <id> --json):" not in joined and not has_compact:
+        sys.exit("Guardrail #13 check failed: no traced rex launch payload carried pre-clarification answer references")
+    for qid in qids:
+        if qid not in joined and not has_compact:
+            sys.exit(f"Guardrail #13 check failed: traced rex launch payload missing question_id {qid}")
+    PY
+    if grep -q "$SECRET_MARKER" "$TMP/agentinkd.log" 2>/dev/null; then
+      echo "smoke-queue-live: Guardrail #13 violation — raw answer marker logged by daemon" | tee -a "$OUT" >&2
+      exit 1
+    fi
+    rex --autostart=false capture -s agentink-demo 2>&1 | tail -40 >> "$OUT" || true
+    echo "smoke-queue-live: PASS (MID=$MID, QIDS=$QIDS, status=$ST_FINAL, Guardrail #13 clean, evidence=$OUT)" | tee -a "$OUT"
+
 # --- Mobile: KMP core, Android tablet app, iPad skeleton (mobile/, ADR 0059, 0061) ---
 # The Android cycle on Linux and macOS is mobile/scripts/android-dev.sh; the runbook is
 # docs/development/android-tablet-cycle/README.md. None of these recipes is part of `just gate` (ADR 0059).

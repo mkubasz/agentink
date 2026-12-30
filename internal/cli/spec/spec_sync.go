@@ -202,8 +202,7 @@ func (c *cli) resolvePresetSyncSource(base fs.FS, presetID string) (fs.FS, strin
 func resolveProjectSyncSource(base fs.FS, root string) (fs.FS, string, error) {
 	wf, source, content, contentYAML, hasCustom, loadErr := workflowkit.LoadProjectWorkflowBundle(root)
 	if loadErr != nil {
-		// Fall back cleanly to embedded skills if project config is absent/unreadable.
-		return base, "embedded", nil //nolint:nilerr // deliberate fallback to embedded skills
+		return nil, "", fmt.Errorf("spec sync: load project workflow in %s: %w", root, loadErr)
 	}
 
 	if source != "file" && !hasCustom {

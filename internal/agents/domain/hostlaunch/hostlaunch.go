@@ -46,5 +46,9 @@ func Validate(req api.LaunchMissionRequest) error {
 		return mission.ErrWorktreeOnMachine
 	}
 
+	if len(req.DependsOn) > 0 || req.NotBefore != nil || req.PreClarify || req.AutoExit {
+		return mission.ErrHostQueueUnsupported
+	}
+
 	return mission.ValidateIdempotencyKey(req.IdempotencyKey)
 }

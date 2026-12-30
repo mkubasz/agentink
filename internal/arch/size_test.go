@@ -20,7 +20,7 @@ var sizeExceptions = map[string]struct {
 	limit  int
 	reason string
 }{
-	"internal/agents/dispatchmission": {3050, "permission-queue serialization and Rex key handling from INK-71 (aligned in INK-70); split candidate"},
+	"internal/agents/dispatchmission": {3550, "permission-queue serialization (INK-71) plus INK-73 dependency/not_before queue, finish.go and prep.go orchestration (ADR 0077); split candidate"},
 	"internal/app":                    {3300, "multi-profile composition root with INK-2 checks and Orders improvement wiring (INK-70); split candidate"},
 	"internal/orders/domain":          {3050, "Orders improvement writer/judge/golden domain from INK-2 (aligned in INK-70); split candidate"},
 	"internal/platform/api":           {3250, "shared wire DTOs including INK-2 check/review/improve and INK-71 permission types (INK-70)"},

@@ -171,7 +171,7 @@ func (h *Handler) HandleSaveProjectWorkflow(w http.ResponseWriter, r *http.Reque
 		Source:           "file",
 		ContentYAML:      contentYAML,
 		Content:          content,
-		HasCustomContent: strings.TrimSpace(req.ContentYAML) != "",
+		HasCustomContent: strings.TrimSpace(contentYAML) != "",
 	})
 }
 

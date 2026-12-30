@@ -1,0 +1,14 @@
+{
+  "id": "01J4X7Y2Z3A4B5C6D7E8F9G0H2",
+  "type": "MissionPrepFinished",
+  "at": "2026-12-30T12:05:00.000Z",
+  "project": "agentink",
+  "subject": "mission/01J4X7Y2Z3A4B5C6D7E8F9G0H0",
+  "rev": 1,
+  "data": {
+    "mission_id": "01J4X7Y2Z3A4B5C6D7E8F9G0H0",
+    "round_id": "prep-01J4X7Y2Z3A4B5C6D7E8F9G0H1",
+    "summary": "Ready for unattended execution",
+    "question_ids": []
+  }
+}

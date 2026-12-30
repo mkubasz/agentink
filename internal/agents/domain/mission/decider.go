@@ -66,10 +66,12 @@ func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 		return LaunchDecision{QueuedOnly: true, Queued: queued}, nil
 	case !in.QueueOnLimit && in.MaxActive > 0 && in.ActiveCount >= in.MaxActive:
 		return LaunchDecision{}, runtime.ErrMaxActiveMissions
-	case in.WaitsFor != nil && in.WaitsFor.MissionID != "":
+	case isFolderWait(in.WaitsFor):
 		return LaunchDecision{}, &FolderHeldError{Holder{
 			MissionID: in.WaitsFor.MissionID, Unsure: in.WaitsFor.Reason == WaitsForUnsureFolder,
 		}}
+	case in.WaitsFor != nil:
+		return LaunchDecision{QueuedOnly: true, Queued: queued}, nil
 	}
 
 	return LaunchDecision{
@@ -81,6 +83,10 @@ func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 			StartDirty:  in.StartDirty,
 		},
 	}, nil
+}
+
+func isFolderWait(w *api.MissionWait) bool {
+	return w != nil && w.MissionID != "" && (w.Reason == WaitsForFolder || w.Reason == WaitsForUnsureFolder)
 }
 
 // LaunchOutcomeDecision is the pure result of evaluating a completed
@@ -175,6 +181,49 @@ func DecideStop(cur api.MissionView, found, enableLaunch, hasRuntime bool, reaso
 // after its stop: the mission as it was then, and Rex's answer to closing its pane.
 func StopLeavesUnsure(was api.MissionView, stopErr error) bool {
 	return stopErr != nil || (was.Host == "" && was.Status == MissionStatusLaunching)
+}
+
+// FinishDecision is the pure result of DecideFinish.
+type FinishDecision struct {
+	CallRuntimeStop bool
+	Finished        FinishedData
+}
+
+// DecideFinish validates explicit clean completion invariants (POST /v1/missions/{id}/finish,
+// ADR 0077). Remote host missions are refused with ErrHostQueueUnsupported (422).
+func DecideFinish(cur api.MissionView, found, enableLaunch, hasRuntime bool) (FinishDecision, error) {
+	if !enableLaunch {
+		return FinishDecision{}, runtime.ErrLaunchDisabled
+	}
+
+	if !found {
+		return FinishDecision{}, runtime.ErrMissionNotFound
+	}
+
+	if cur.Host != "" {
+		return FinishDecision{}, ErrHostQueueUnsupported
+	}
+
+	if IsTerminalMissionStatus(cur.Status) {
+		return FinishDecision{}, runtime.ErrMissionTerminal
+	}
+
+	if cur.Status != MissionStatusRunning {
+		return FinishDecision{}, runtime.ErrMissionNotActive
+	}
+
+	needsRuntime := len(cur.Handle) > 0
+	if needsRuntime && !hasRuntime {
+		return FinishDecision{}, runtime.ErrRuntimeUnavailable
+	}
+
+	return FinishDecision{
+		CallRuntimeStop: needsRuntime,
+		Finished: FinishedData{
+			MissionID: cur.MissionID,
+			ExitCode:  0,
+		},
+	}, nil
 }
 
 // DecideReopen validates reopen invariants against the current mission snapshot

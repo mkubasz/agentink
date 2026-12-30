@@ -78,6 +78,7 @@ POST /v1/missions	profile
 POST /v1/missions/preview	profile
 POST /v1/missions/register	profile
 POST /v1/missions/{id}/activity	profile
+POST /v1/missions/{id}/finish	profile
 POST /v1/missions/{id}/focus	profile
 POST /v1/missions/{id}/input	profile
 POST /v1/missions/{id}/push/drop	profile

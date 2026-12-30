@@ -1,0 +1,12 @@
+{
+  "id": "01J4X7Y2Z3A4B5C6D7E8F9G0H1",
+  "type": "WorkflowUpdated",
+  "at": "2026-12-30T12:00:00.000Z",
+  "project": "agentink",
+  "subject": "workflow/agentink",
+  "rev": 1,
+  "data": {
+    "workflow_id": "spec-flow",
+    "source": "project"
+  }
+}

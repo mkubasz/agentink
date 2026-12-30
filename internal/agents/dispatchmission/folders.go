@@ -62,14 +62,32 @@ func (h *Handler) waitsLocked(more ...queuedMission) map[string]api.MissionWait 
 			continue
 		}
 
+		var prepState string
+		if cur, ok := h.missions.Get(q.MissionID); ok {
+			prepState = cur.PrepState
+		}
+
 		waiting = append(waiting, mission.Waiter{
-			MissionID: q.MissionID, Folder: h.folders.Of(q.Cwd), Share: q.ShareFolder, Restored: q.restored,
+			MissionID:     q.MissionID,
+			Folder:        h.folders.Of(q.Cwd),
+			Share:         q.ShareFolder,
+			Restored:      q.restored,
+			DependsOn:     q.DependsOn,
+			NotBefore:     q.NotBefore,
+			PreClarify:    q.PreClarify,
+			PrepState:     prepState,
+			OpenPrepCount: h.openPrepCount(q.MissionID),
 		})
 	}
 
 	return mission.DecideQueue(mission.QueueInput{
-		Waiting: waiting, Held: h.heldLocked(), Silent: !h.answered,
-		InFlight: h.missions.InFlightCount(), MaxActive: h.effectiveMaxActive(),
+		Waiting:   waiting,
+		Held:      h.heldLocked(),
+		Silent:    !h.answered,
+		InFlight:  h.missions.InFlightCount(),
+		MaxActive: h.effectiveMaxActive(),
+		Now:       h.now().UTC(),
+		Lookup:    h.missions.Get,
 	})
 }
 
@@ -91,7 +109,8 @@ func (h *Handler) showWaits(views []api.MissionView) {
 		}
 
 		if ok && queued(m) {
-			wait.CanWorktree = wait.MissionID != "" && canWorktree(m)
+			folderWait := wait.Reason == mission.WaitsForFolder || wait.Reason == mission.WaitsForUnsureFolder
+			wait.CanWorktree = folderWait && wait.MissionID != "" && canWorktree(m)
 			views[i].WaitsFor = &wait
 		}
 	}

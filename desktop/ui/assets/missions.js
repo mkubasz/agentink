@@ -7,7 +7,7 @@ import { line } from '/assets/core/plain-text.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { renderMarkdown } from '/assets/markdown.js';
 import { missionHostView, renderHostsPanel, renderMissionHost } from '/assets/hosts.js';
-import { canFocus, canStop, changesKey, waitText, waitView } from '/assets/app/mission-waiting.js';
+import { canFinish, canFocus, canStop, changesKey, formatLocalClock, parseNotBeforeInput, waitText, waitView } from '/assets/app/mission-waiting.js';
 import { folderText, keptView, lacksDirectory, leavesDirectory, worktreeText } from '/assets/app/mission-worktree.js';
 import { isTerminalStatus } from '/assets/app/zen-state.js';
 import { changesTabLabel, createMissionChanges } from '/assets/mission-changes.js';
@@ -180,6 +180,7 @@ export function createMissionsController(deps) {
     isWaitingMission,
     focusMission,
     stopMission,
+    finishMission,
     reopenMission,
     requeueMission,
     releaseMission,
@@ -224,6 +225,8 @@ export function createMissionsController(deps) {
       // Ignore storage errors.
     }
   };
+
+  const scheduleDrafts = new Map();
 
   const ui = {
     kindFilter: 'all',
@@ -436,6 +439,7 @@ export function createMissionsController(deps) {
       can_remove_worktree: leavesDirectory(m) && !m.end_unconfirmed,
       // A machine's window is not on this Mac, and a reopen would launch here.
       can_focus: canFocus(m, getHubStatus()?.agent_launch_enabled),
+      can_finish: canFinish(m, getHubStatus()?.agent_launch_enabled),
       can_send: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled) && m.runtime_kind !== 'external',
       can_stop: canStop(m, getHubStatus()?.agent_launch_enabled),
       can_reopen: !active && Boolean(getHubStatus()?.agent_launch_enabled) && !m.host && !m.end_unconfirmed && !lacksDirectory(m),
@@ -685,13 +689,52 @@ export function createMissionsController(deps) {
   /** What a mission waits for, or why it still holds its folder, and what the owner can do about it. */
   function renderWait(run) {
     const t = waitText();
-    const { text, share, worktree, holder, release } = run.wait;
+    const { text, share, worktree, holder, release, retryPrep, reschedule } = run.wait;
     const launchOn = Boolean(getHubStatus()?.agent_launch_enabled);
+    const canEditSchedule = run.status === 'queued' && !run.host && launchOn;
+    let schedInput = null;
+    if (canEditSchedule) {
+      const initialVal = scheduleDrafts.has(run.id)
+        ? scheduleDrafts.get(run.id)
+        : (run.raw?.not_before ? formatLocalClock(run.raw.not_before) : '');
+      schedInput = el('input', {
+        type: 'text',
+        class: 'input input-xs missions-wait-schedule-input',
+        value: initialVal,
+        placeholder: t.reschedulePlaceholder,
+        title: t.rescheduleTitle,
+        dataset: { headKey: 'wait-schedule-input' },
+        onInput: (e) => scheduleDrafts.set(run.id, e.target?.value ?? ''),
+      });
+    }
+    const submitSchedule = () => {
+      const parsed = parseNotBeforeInput(schedInput?.value || '');
+      if (!parsed.ok) {
+        showBanner(parsed.error, 'error');
+        return;
+      }
+      scheduleDrafts.delete(run.id);
+      if (!parsed.iso) {
+        void requeueMission(run.id, { clear_not_before: true });
+        return;
+      }
+      void requeueMission(run.id, { not_before: parsed.iso });
+    };
     return el(
       'div',
       { class: 'missions-wait', role: 'status' },
       el('span', {}, text),
       holder ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', dataset: { headKey: 'wait-holder' }, onClick: () => selectRun(holder) }, t.show) : null,
+      retryPrep && launchOn
+        ? el('button', { type: 'button', class: 'btn btn-primary btn-xs', title: t.retryPrepTitle, dataset: { headKey: 'wait-retry-prep' }, onClick: () => void requeueMission(run.id, { retry_prep: true }) }, t.retryPrep)
+        : null,
+      canEditSchedule ? schedInput : null,
+      canEditSchedule
+        ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: t.rescheduleTitle, dataset: { headKey: 'wait-reschedule' }, onClick: submitSchedule }, t.reschedule)
+        : null,
+      (reschedule || run.raw?.not_before) && canEditSchedule
+        ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: t.clearScheduleTitle, dataset: { headKey: 'wait-clear-schedule' }, onClick: () => { scheduleDrafts.delete(run.id); void requeueMission(run.id, { clear_not_before: true }); } }, t.clearSchedule)
+        : null,
       worktree && launchOn
         ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: t.worktreeTitle, dataset: { headKey: 'wait-worktree' }, onClick: () => void requeueMission(run.id, { worktree: true }) }, t.worktree)
         : null,
@@ -847,6 +890,22 @@ export function createMissionsController(deps) {
         ),
       );
     }
+    if (run.can_finish && run.kind === 'mission' && typeof finishMission === 'function') {
+      const wt = waitText();
+      actions.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            title: wt.finishTitle,
+            dataset: { headKey: 'finish' },
+            onClick: () => void finishMission(run.id),
+          },
+          wt.finish,
+        ),
+      );
+    }
     if (run.can_stop) {
       const armed = ui.stopConfirmId === run.id;
       actions.push(
@@ -986,6 +1045,12 @@ export function createMissionsController(deps) {
     const endedText = fmtRunTime(run.finished_at);
     const statusItems = [
       el('span', { class: `pill ${runStatusPillClass(run)}` }, run.status),
+      run.raw?.pre_clarify && run.raw?.prep_state === 'ready' && run.raw?.waits_for?.reason !== 'prep_questions'
+        ? el('span', { class: 'pill pill-ok' }, pl ? 'przygotowane' : 'prepared')
+        : null,
+      run.raw?.not_before
+        ? el('span', { class: 'chip-outline' }, `${pl ? 'po' : 'after'} ${formatLocalClock(run.raw.not_before)}`)
+        : null,
       run.kind === 'scout' ? statusText('', 'Scout Expedition') : null,
       statusText(' is-agent', [run.profile, run.model, run.effort].filter(Boolean).join(' · ')),
       statusText('', run.project ? projectNameFor(run.project) : t.noProject),

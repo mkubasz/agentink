@@ -27,6 +27,7 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 	"github.com/mkubasz/agentink/internal/app/decisionsapi"
+	"github.com/mkubasz/agentink/internal/app/prepbridge"
 	"github.com/mkubasz/agentink/internal/app/profilesapi"
 	"github.com/mkubasz/agentink/internal/app/scoutlauncher"
 	hostsmodule "github.com/mkubasz/agentink/internal/hosts/module"
@@ -544,21 +545,24 @@ func (a *App) wireOptionalWorkers() {
 		})
 	}
 
+	prepRunner, prepQuestions := prepbridge.Wire(a.bus, a.agentProfiles, a.questions, a.inboxModule.Ask(), a.inboxModule.Withdraw())
 	a.dispatch = dispatchmission.New(dispatchmission.Options{
-		Bus:          a.bus,
-		Projects:     a.registry,
-		Missions:     a.missions,
-		Profiles:     a.agentProfiles,
-		Skills:       a.skills,
-		Runtime:      a.runtime,
-		EnableLaunch: a.cfg.EnableAgentLaunch,
-		MaxActive:    a.maxActiveMissions(),
-		MaxActiveFn:  a.maxActiveMissions,
-		QueueEnabled: a.cfg.EnableAgentLaunch,
-		DataDir:      a.cfg.DataDir,
-		MissionsDir:  a.profilePaths.Missions(),
-		Modules:      a.workspace.ModuleContext,
-		Hosts:        a.dispatchHosts(),
+		Bus:           a.bus,
+		Projects:      a.registry,
+		Missions:      a.missions,
+		Profiles:      a.agentProfiles,
+		Skills:        a.skills,
+		Runtime:       a.runtime,
+		EnableLaunch:  a.cfg.EnableAgentLaunch,
+		MaxActive:     a.maxActiveMissions(),
+		MaxActiveFn:   a.maxActiveMissions,
+		QueueEnabled:  a.cfg.EnableAgentLaunch,
+		DataDir:       a.cfg.DataDir,
+		MissionsDir:   a.profilePaths.Missions(),
+		Modules:       a.workspace.ModuleContext,
+		Hosts:         a.dispatchHosts(),
+		PrepRunner:    prepRunner,
+		PrepQuestions: prepQuestions,
 	})
 
 	a.reviewChanges = reviewchanges.New(reviewchanges.Options{

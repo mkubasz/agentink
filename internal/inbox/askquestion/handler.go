@@ -122,11 +122,18 @@ func (h *Handler) publish(ctx context.Context, id string, now time.Time, project
 	return api.AskResponse{QuestionID: id, Project: project, Rev: 1, Status: domain.StatusAsked}, nil
 }
 
-const scoutGlobalProject = "scout-global"
+const (
+	scoutGlobalProject   = "scout-global"
+	missionGlobalProject = "missions-global"
+)
 
 func (h *Handler) resolve(req api.AskRequest) (api.Project, error) {
 	if req.Project == scoutGlobalProject {
 		return api.Project{Slug: scoutGlobalProject, Name: "Scout"}, nil
+	}
+
+	if req.Project == missionGlobalProject {
+		return api.Project{Slug: missionGlobalProject, Name: "Missions"}, nil
 	}
 
 	if req.Project != "" {

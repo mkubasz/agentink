@@ -38,6 +38,7 @@ type fakeAgent struct {
 	typed    []string
 	reopened []string
 	stopped  []string
+	finished []string
 	err      error
 	holder   string        // the mission that works in the folder of an ended one
 	hold     chan struct{} // when set, SendInput waits for it
@@ -95,6 +96,14 @@ func (f *fakeAgent) Reopen(_ context.Context, id string, req api.ReopenMissionRe
 }
 
 func (f *fakeAgent) Stop(ctx context.Context, id string) (api.MissionView, error) {
+	return f.recordEnd(ctx, id, &f.stopped, agentmission.MissionStatusStopped, "stop")
+}
+
+func (f *fakeAgent) Finish(ctx context.Context, id string) (api.MissionView, error) {
+	return f.recordEnd(ctx, id, &f.finished, agentmission.MissionStatusFinished, "finish")
+}
+
+func (f *fakeAgent) recordEnd(ctx context.Context, id string, dst *[]string, terminalStatus, verb string) (api.MissionView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -103,21 +112,28 @@ func (f *fakeAgent) Stop(ctx context.Context, id string) (api.MissionView, error
 	}
 
 	if _, bounded := ctx.Deadline(); !bounded {
-		return api.MissionView{}, errors.New("the stop may take for ever")
+		return api.MissionView{}, fmt.Errorf("the %s may take for ever", verb)
 	}
 
 	if f.err != nil {
 		return api.MissionView{}, f.err
 	}
 
-	f.stopped = append(f.stopped, id)
+	*dst = append(*dst, id)
 
-	status := agentmission.MissionStatusStopped
+	status := terminalStatus
 	if f.pending {
 		status = agentmission.MissionStatusRunning
 	}
 
 	return api.MissionView{MissionID: id, Status: status, EndUnconfirmed: f.unsure}, nil
+}
+
+func (f *fakeAgent) finishedCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.finished)
 }
 
 func (f *fakeAgent) fail(err error) {
@@ -506,8 +522,10 @@ func TestReview_AcceptSendsNothing(t *testing.T) {
 	f.handler.Close()
 
 	typed, reopened, stopped := f.agent.calls()
-	if len(typed)+len(reopened) != 0 || !slices.Equal(stopped, []string{f.mission}) {
-		t.Errorf("agent heard %q, reopened %q, stopped %q, want one stop", typed, reopened, stopped)
+
+	finished := f.agent.finishedCalls()
+	if len(typed)+len(reopened)+len(stopped) != 0 || !slices.Equal(finished, []string{f.mission}) {
+		t.Errorf("agent heard %q, reopened %q, stopped %q, finished %q, want one finish", typed, reopened, stopped, finished)
 	}
 }
 
@@ -882,5 +900,48 @@ func TestReview_EventsKeepToTheContract(t *testing.T) {
 		if !seen[want] {
 			t.Errorf("no %s among %v", want, seen)
 		}
+	}
+}
+
+func TestFinish_AcceptCallsMissionFinish(t *testing.T) {
+	t.Parallel()
+
+	// Local running mission: Review Accept with Close=true calls agent.Finish, not Stop.
+	local := newRunning(t)
+
+	done := local.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true})
+	if !done.Closed || done.CloseError != "" {
+		t.Fatalf("local accept+close = %+v, want Closed=true", done)
+	}
+
+	if _, _, stopped := local.agent.calls(); len(stopped) != 0 {
+		t.Fatalf("local accept+close called Stop: %v", stopped)
+	}
+
+	if !slices.Equal(local.agent.finishedCalls(), []string{local.mission}) {
+		t.Fatalf("local accept+close finished = %v, want [%s]", local.agent.finishedCalls(), local.mission)
+	}
+
+	// Remote host mission: Review Accept with Close=true keeps agent.Stop.
+	remote := newFixture(t, t.TempDir(), &fakeAgent{})
+	remote.mission = eventlog.NewID(time.Now())
+	remote.publish(agentmission.EventMissionQueued, agentmission.QueuedData{
+		MissionID: remote.mission, Project: testProject, Profile: "claude", RuntimeKind: rex.RuntimeKindRex, Host: "mini",
+	})
+	remote.publish(agentmission.EventMissionRunning, agentmission.RunningData{
+		MissionID: remote.mission, RuntimeKind: rex.RuntimeKindRex,
+	})
+
+	doneRemote := remote.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true})
+	if !doneRemote.Closed || doneRemote.CloseError != "" {
+		t.Fatalf("remote accept+close = %+v, want Closed=true", doneRemote)
+	}
+
+	if _, _, stopped := remote.agent.calls(); !slices.Equal(stopped, []string{remote.mission}) {
+		t.Fatalf("remote accept+close stopped = %v, want [%s]", stopped, remote.mission)
+	}
+
+	if len(remote.agent.finishedCalls()) != 0 {
+		t.Fatalf("remote accept+close unexpectedly called Finish: %v", remote.agent.finishedCalls())
 	}
 }

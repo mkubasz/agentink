@@ -208,8 +208,9 @@ func TestE2E_MissionCommitReviewAndAccept(t *testing.T) {
 	end := s.commit("parse_test.go", "package demo\n", "test: parser")
 	s.wantChanged(reviewedFile, "parse_test.go")
 
-	if m = s.accept(); m.Status != stateStopped || m.EndCommit != end {
-		t.Fatalf("closed = %s at %q, want stopped at %s", m.Status, m.EndCommit, end)
+	// Local Review Accept & Close finishes the mission so dependents unblock (ADR 0077).
+	if m = s.accept(); m.Status != "finished" || m.EndCommit != end {
+		t.Fatalf("closed = %s at %q, want finished at %s", m.Status, m.EndCommit, end)
 	}
 
 	s.wantChanged(reviewedFile, "parse_test.go")

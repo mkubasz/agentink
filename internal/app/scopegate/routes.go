@@ -97,6 +97,7 @@ var routes = map[string]Class{
 	"POST /v1/missions/preview":                                Profile,
 	"POST /v1/missions/register":                               Profile,
 	"POST /v1/missions/{id}/activity":                          Profile,
+	"POST /v1/missions/{id}/finish":                            Profile,
 	"POST /v1/missions/{id}/focus":                             Profile,
 	"POST /v1/missions/{id}/input":                             Profile,
 	"POST /v1/missions/{id}/push/drop":                         Profile,

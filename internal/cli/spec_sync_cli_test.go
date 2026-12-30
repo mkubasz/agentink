@@ -183,3 +183,48 @@ func assertFileEquals(t *testing.T, p, want string) {
 		t.Fatalf("%s = %q (%v), want %q", p, string(b), err, want)
 	}
 }
+
+func TestSpecSync_FailsLoudOnMalformedWorkflow(t *testing.T) {
+	t.Parallel()
+
+	// 1. Malformed .agentink/workflow.json must fail loud instead of falling back to stock embedded skills.
+	badJSONRepo := t.TempDir()
+	mkdirAllTest(t, filepath.Join(badJSONRepo, ".agentink"))
+
+	if err := os.WriteFile(filepath.Join(badJSONRepo, ".agentink", "workflow.json"), []byte("{not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := ink("/tmp/ink-offline.sock", nil, badJSONRepo, "", testCmdSpec, testSubcmdSync, "--dir", ".", "--agent", "agents")
+	if r.code == clikit.ExitOK {
+		t.Fatalf("expected failure on malformed workflow.json, got exit 0: stdout=%q stderr=%q", r.stdout, r.stderr)
+	}
+
+	if _, err := os.Stat(filepath.Join(badJSONRepo, ".agents", "skills", "spec-flow", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatalf("malformed workflow.json unexpectedly synced skills to disk")
+	}
+
+	// 2. Malformed .agentink/spec-flow.yaml (unknown key) must fail loud.
+	badYAMLRepo := t.TempDir()
+	mkdirAllTest(t, filepath.Join(badYAMLRepo, ".agentink"))
+
+	if err := os.WriteFile(filepath.Join(badYAMLRepo, ".agentink", "spec-flow.yaml"), []byte("version: 1\nid: spec-flow\nunknown_field: bad\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rYAML := ink("/tmp/ink-offline.sock", nil, badYAMLRepo, "", testCmdSpec, testSubcmdSync, "--dir", ".", "--agent", "agents")
+	if rYAML.code == clikit.ExitOK {
+		t.Fatalf("expected failure on malformed spec-flow.yaml, got exit 0: stdout=%q stderr=%q", rYAML.stdout, rYAML.stderr)
+	}
+
+	// 3. Self-sync guard: repo containing skills_embed.go must fail loud.
+	embedRepo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(embedRepo, "skills_embed.go"), []byte("package agentink\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rSelf := ink("/tmp/ink-offline.sock", nil, embedRepo, "", testCmdSpec, testSubcmdSync, "--dir", ".", "--agent", "agents")
+	if rSelf.code == clikit.ExitOK || !strings.Contains(rSelf.stderr, "skills_embed.go") {
+		t.Fatalf("expected self-sync refusal on skills_embed.go repo, got %+v", rSelf)
+	}
+}

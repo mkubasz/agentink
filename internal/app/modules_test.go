@@ -28,7 +28,8 @@ const plainPrompt = "AgentInk mission protocol:\n" +
 	"- Target workspace: project Demo Project (modules-demo) · working directory `%s`. Work directly in this workspace; do not guess another project.\n" +
 	"- For any clarifying or decision question for the owner, ALWAYS use `agentink-cli ask --project modules-demo --round-id <id> --wait 5m` " +
 	"(one --round-id per batch, recommended option first) so it appears in the AgentInk Inbox. " +
-	"NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`).\n\n" +
+	"NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`).\n" +
+	"- When your task is complete and your git working tree is clean, run `agentink-cli mission finish` so queued dependent missions can start cleanly.\n\n" +
 	goalText
 
 func newModulesApp(t *testing.T, dataDir string) *app.App {

@@ -1,0 +1,18 @@
+flowchart LR
+  U["Owner queues C (depends_on: A, not_before, pre_clarify)"] --> P{"pre_clarify?"}
+  P -- yes --> RO["Headless Read-Only CLI (0 writes, 0 shell, HOOK_DISABLE=1)"]
+  RO --> V{"Valid JSON?"}
+  V -- no / agy no-output --> PF["prep_failed (RetryPrep / Stop)"]
+  V -- yes, Qs --> IN["Hub validates schema -> Inbox (agent: none)"]
+  IN --> ANS["Owner confirms answers"]
+  V -- yes, 0 Qs --> W["Wait in queued (no folder/slot lock)"]
+  ANS --> W
+  P -- no --> W
+  A["Upstream A runs"] --> F{"A finishes cleanly? (exit 0 / mission finish, EndDirty=0)"}
+  F -- no (fail/stop/dirty/unconfirmed) --> DB["C: dependency_blocked (keeps prep Q&A)"]
+  F -- yes --> T{"now >= not_before?"}
+  T -- no --> TM["dispatchLoop single timer"] --> T
+  T -- yes --> WT{"A in worktree?"}
+  WT -- yes --> BR["Branch C from agentink/A (no auto-merge)"] --> RUN["Execute C with Guardrail #13 question_id refs"]
+  WT -- no --> RUN
+  RUN --> FIN["mission finish / auto_exit -> MissionFinished"]

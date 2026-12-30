@@ -543,3 +543,33 @@ func TestRemove_NothingToRemove(t *testing.T) {
 		t.Errorf("the project's folder: %v", err)
 	}
 }
+
+func TestRemove_KeptForQueuedDependent(t *testing.T) {
+	t.Parallel()
+
+	f := newEnded(t)
+	dep := eventlog.NewID(time.Now())
+	f.publish(dep, agentmission.EventMissionQueued, agentmission.QueuedData{
+		MissionID: dep, Project: testProject, Cwd: f.repo, Profile: "claude", RuntimeKind: rex.RuntimeKindRex,
+		DependsOn: []string{f.mission},
+	})
+
+	if got := f.refused("").Reasons; !reflect.DeepEqual(got, []api.WorktreeReason{{Reason: agentmission.KeptForDependent, MissionID: dep}}) {
+		t.Fatalf("queued dependent refusal = %+v, want KeptForDependent(%s)", got, dep)
+	}
+
+	// Launching dependent still holds the parent worktree.
+	f.publish(dep, agentmission.EventMissionLaunching, agentmission.LaunchingData{MissionID: dep, RuntimeKind: rex.RuntimeKindRex})
+
+	if got := f.refused("").Reasons; !reflect.DeepEqual(got, []api.WorktreeReason{{Reason: agentmission.KeptForDependent, MissionID: dep}}) {
+		t.Fatalf("launching dependent refusal = %+v, want KeptForDependent(%s)", got, dep)
+	}
+
+	// Once dependent is running (its own worktree already created), parent worktree can be removed.
+	f.publish(dep, agentmission.EventMissionRunning, agentmission.RunningData{MissionID: dep, RuntimeKind: rex.RuntimeKindRex})
+	f.remove("", http.StatusOK, nil)
+
+	if !f.gone() {
+		t.Fatalf("parent worktree was not removed after dependent started running")
+	}
+}

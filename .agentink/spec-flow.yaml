@@ -1,0 +1,454 @@
+version: 1
+id: spec-flow
+name: Spec Flow
+description: |
+  Full 7-stage evidence-backed spec workflow with lighter Analyst/Researcher discovery tiers, Architect decision briefs, fresh reviewer, and real-command QA gate.
+overview: |
+  Declarative spec-flow configuration extracted from `.agents/skills/spec-flow/`.
+  The shell contract (`scripts/flow.sh`), reference docs (`references/*`), and spec records (`docs/specs/*.md`) remain in their canonical locations.
+rules:
+  - "**One spec is one file in the repository and one ticket folder.** An actor writes its own note and its own summary and spec sections, nothing beside them."
+  - "**Never rewrite a `## Log`.** Append. The log is what says when something was decided."
+  - "**Work holds no answer the user did not give.** A choice taken alone is `assumed`, with its reason, and the critic reads it as open. Nor does the code: an `assumed` choice (a rider of an answer, or the fix a finding asks for when that fix is itself a choice) is asked before it is built, and the code stays as it was until the answer."
+  - "**Ask once, ask everything.** A stop with no question in it is a stop people learn to skip."
+  - "**The level buys speed with steps, never with the rules below.** At every level the owner decides, a proof is seen red, a gate row is what a command printed and the reviewer is fresh. A level that turns out too low is raised, not stretched: a fourth task at `light` is a raise, not a longer task three."
+  - "**A finding is outside the spec only when no commit of the spec made it reachable.** Before saying so, find the commit that opened the path to it (the route, the credential, the caller; `git log -S`), not only the blame of the line that fails. A finding the spec opened is fixed in it, or asked as its own."
+  - "**Never fabricate a result.** A gate row records what a command printed, where it ran. A row that cannot pass is a question, never a deleted or softened row."
+  - "**The gate is not optional and not last-minute.** The architect names the places before any code exists; `/spec-close` refuses a red gate."
+  - "**At most one extra file, and it does not outlive the close.** The summary does not either."
+  - "**The flow commits, and the build cycle pushes the branch it is on** to run CI, and nothing else; a push to a deploying branch, a tag, a merge or a pull request happens only when the user asks. A failing hook is fixed, never bypassed."
+  - "**The hook names the commands; the actors run them.** No actor invents a test command from the file tree."
+  - "**The vault is written through the CLI only.** A note edited on disk under a running Obsidian is a note Obsidian may overwrite."
+  - "**Specs opened before 2026-10-12 are folders**; `/spec` folds one on first resolve (`references/shell.md`)."
+practices:
+  - Run Analyst + Researcher on a lighter tier (sonnet/medium or carbon-medium) to cut discovery latency.
+  - Run one fresh hard critic at Architect on medium; keep fresh balanced reviewer on every diff.
+  - "Apply the Reachability Rule in critique: require concrete path:line -> path:line call paths."
+stages:
+  - id: backlog
+    title: Backlog
+    description: Queued specs and plan items waiting to enter discovery.
+  - id: analyst
+    title: Analyst
+    description: |
+      Actor 1, the analyst (why) — the problem, for whom, what done looks like and what is left out; asks the user what the brief does not say. Fills Why and What in the summary and the spec's Summary, moves the card to Analyst.
+    prompt: |
+      From the brief the user gave (the summary's `## Why` holds their words), the plan item
+      it belongs to and the product as it is, answer in `## Work`:
+      1. **Problem** — what is wrong or missing today, for whom, and what it costs them.
+      2. **Done** — what the user of the product will be able to do, one observation
+         someone could make per line. A line a command could not fail ("fast",
+         "reliable", "clean", "better") or that reads two ways is not done: split it or
+         cut it. Where the work touches data or behaviour that exists, one line is a
+         **Must not** — what stays as it was.
+      3. **Out** — what this deliberately does not do.
+      4. **Plan item** — which item of the project's plans this delivers, or that none
+         names it, with the reason.
+
+      5. **Level** — `**Level:** <light|medium|high> — <why>`, last. Go down the
+         tripwires of `references/levels.md`, each answered in a word from what you
+         now know, and say whether the level the spec was opened at still fits. If it
+         does not: `set_level <level> "analyst: <why>"` — up at any time; down only
+         when the owner did not set it (the script refuses otherwise). Down to `light`
+         means the rest of the flow is the architect as planner: say so in Feedback,
+         and the researcher is skipped (`bump architect doing
+         "analyst done, lowered to light: <one line>"`, `move_card Architect`).
+
+      The analyst's work is short; a long one is the researcher's.
+    session_instructions: |
+      Before the actor: `open_note analyst hard "Analyst — why"`,
+      `bump analyst doing "analyst started"`, `move_card Analyst`. Questions and findings as the loop says.
+      After the feedback: `bump researcher doing "analyst done: <one line>"`,
+      `move_card Researcher`. Then, at `high`, stop:
+      `/compact $ID: researcher next`, then `/spec $ID`. At `medium` the researcher
+      follows in the same run.
+    clarify_guidance: |
+      Before asking, search existing ADRs and `## Decisions` in open and archived specs
+      so settled decisions are quoted rather than re-asked, and a wrong earlier decision
+      is proposed for explicit superseding rather than silently bypassed.
+      What the brief does not say and the files cannot: the scope line, what *done*
+      means, what is out, and any probe from the critic's table (existing data, bad or
+      huge input, partial failure, two at once, who may, what must not happen, rollback)
+      the brief leaves open — asked as the concrete scenario in this product, never as
+      the category. Use `references/decision-briefs.md` from spec-flow: explain the
+      problem and why it matters, give an analogy, show one small example as an ASCII
+      picture and replay it under each choice, give each choice its plus and minus,
+      and close with a reasoned recommendation. Do not present a technical solution label as the owner's
+      problem. Check that the question is understandable without this conversation.
+      The user's brief is often enough; then *nothing to ask*.
+    critic_guidance: |
+      At `high`, settle the hard critic's findings as the loop says. At `medium`:
+      *critique: none at medium*, and the architect's pass reads this note.
+    deliverables:
+      - "`## Feedback` in the note, then the summary: `## Why` — three lines; `## What` — *Delivered* and *Out*, with the plan item; then the spec's `## Summary` — one or two lines. Log in the note and the spec."
+    model_matrix:
+      medium:
+        model: sonnet
+        effort: medium
+      high:
+        model: sonnet
+        effort: high
+  - id: researcher
+    title: Researcher
+    description: |
+      Actor 2, the researcher (what) — what is true now in the plans, the decision records, the code's structure and what already exists; no option and no recommendation. Adds the constraints to What in the summary, moves the card to Researcher.
+    prompt: |
+      Four questions, each answered from the files, every finding cited `path:line`:
+      1. **Plans** — what the project's plans say about this already: the item, what it
+         promises, what it left open.
+      2. **Decisions** — which decision records bind it, down to the clause, and what each
+         says would make it wrong.
+      3. **Structure** — where this lives in the code: the modules, their boundaries, the
+         guardrails beside them.
+      4. **Existing solutions** — what already does this, or half of it: a helper, a
+         pattern used twice, an earlier spec, what the previous attempt left behind.
+
+      When the change reaches more than one area, send the four questions to read-only
+      agents in parallel, one each, telling each what the others cover; read a small
+      change yourself, and at `medium` read it yourself unless two areas are involved.
+
+      **Research reads.** It answers from the files and, at most, one run of a command
+      that exists per question. What would need a new fixture, an account, a service
+      started for the purpose, or the product driven page by page is not research: it is
+      a question at clarify — what it would show, what it costs, and the option of
+      making it the plan's first task, where it has a proof, a gate row and an end.
+      AW-37's researcher audited the panel through the browser for two days, through
+      eleven rounds of the owner's permission (R1–R11), before its feedback. Stop
+      reading when the architect's decision points can be written: a fifth citation
+      for a settled fact buys nothing. `## Work` has one heading per question and *Unknowns* last. Drop a
+      heading that has nothing under it and say why in a line: "no plan names this" is a
+      finding.
+
+      **A bug with no known cause** adds a fifth heading, *Cause*, found by **three blind
+      finders** started in one message, each read-only, each given the same brief — the
+      symptom, the exact error text, where and when it shows, the repo — and no
+      hypothesis, yours or anyone's; none is told the others' angle:
+      - **symptom** — empirical: logs, metrics, the failing run's output;
+      - **mechanism** — deductive: the source walk and the call graph from the symptom
+        back to its origin;
+      - **origin** — differential: `git log`, bisect, deploys, config — what changed
+        between working and broken.
+      Each returns a *bearing*: the cause as `path:line` and its mechanism, a red test
+      with its captured failing output, its confidence and what would raise it. A
+      bearing with no red test is a hypothesis. The cause is **found** when two bearings
+      name the same defect and mechanism and you have run one of their red tests
+      yourself and watched it fail. When they differ, each finder gets the others'
+      file paths — refute these or update yours — at most twice; a red test breaks a
+      tie. No consensus is written as such, with the one experiment that would separate
+      them; never manufacture agreement. The architect gets the bearing and the red
+      test, which becomes task 1's proof.
+    session_instructions: |
+      Before: `open_note researcher hard "Researcher — what"`, `bump researcher doing "researcher started"`,
+      `move_card Researcher`. After the feedback:
+      `bump architect doing "researcher done: <one line>"`, `move_card Architect`. Then
+      stop: `/compact $ID: architect next`, then `/spec $ID`.
+    clarify_guidance: |
+      Usually *nothing to ask*. A real one: two plans that contradict each other, or a
+      decision record the change cannot obey — the user says which gives way.
+    critic_guidance: |
+      At `high` the hard critic reads for claims with no citation and for what was not
+      looked at. At `medium`: *critique: none at medium*; the architect's pass reads
+      this note for the same.
+    deliverables:
+      - "`## Feedback` in the note, then the summary: under `## What`, a *Constraints* list — what binds this, what already exists, in plain words with the file named. Log in the note and the spec."
+    model_matrix:
+      medium:
+        model: sonnet
+        effort: medium
+      high:
+        model: sonnet
+        effort: medium
+  - id: architect
+    title: Architect
+    description: |
+      Actor 3, the architect (how) — decision points with options and costs, the user's answers, the ADR as proposed, the plan with its proofs and gate rows, at most one extra file. Fills How and Decisions in the summary and Plan in the spec, moves the card to Architect.
+    prompt: |
+      1. **Decision points.** Something expensive to reverse, or with two defensible
+         answers in the research: a boundary, a name other code depends on, a default,
+         what is refused, what is left out. Each with two to four options, what each one
+         gives and costs, and a recommendation that cites the research. A choice with one
+         sensible answer is not a decision point: one line under *Settled by the research*.
+      2. **Approach.** One paragraph: how this gets built. And the process the change
+         implements as a `mermaid` flowchart — the flow of the thing, not of the work.
+         Then the **Mechanism**, one to three sentences, or *none*: the contract the
+         change leans on that lives outside its own lines — who retries, who counts or
+         buffers failures, what state outlives a request. When the change holds state,
+         a lifecycle table in the extra file, one row per way an item leaves: success,
+         terminal failure, retryable failure, deletion, sweep, manual retry.
+      3. **Tasks.** About one sitting each, naming the decision it carries out and the
+         test that proves it, run with the hook's single-test command. In the note each
+         task lists the files it touches, each marked `create`, `modify` or `delete`: the
+         hard critic opens every `modify` and `delete` path on today's tree and passes a
+         `create` by, and the developer's slices are cut from the same list.
+         Task 1 makes the promised flow run once, end to end, from sources at a place
+         the hook names (`aiwatcher up`, `just dev`), proved by named tests there.
+         Packaging, clean installs, timed windows and process observers come after it,
+         as their own tasks or a later spec. The plan builds no launcher, installer or
+         test orchestration unless that is the product. AW-49 planned the qualification
+         first: 14 tasks and 22 rows, about 25 h with no row run, until the owner cut it
+         and the flow ran from sources in about 2 h.
+      4. **Gate rows.** One per behaviour the change promises; every row names a place
+         from the hook, and a row whose place the user starts says so. Then read the
+         summary's `## What` line by line against the table. Each promise has a row or a
+         question at clarify: tests alone is the owner's answer, never yours. Where the
+         running product cannot produce the case, recommend a stand-in behind the real
+         edge, when its row cannot go red without a fault. A count promise under a call
+         budget names, in its gate row, the acceptance rate it needs. A row whose Command
+         is a shell pattern (a grep, a link or path list) is run once on today's tree
+         before the plan is handed on, against one line it must match and one it must not. A row
+         whose expected value is read from a file, a seed or a fixture names the line on
+         today's tree that holds it: AW-56's G10 trusted `.data/dev-seed.json` to record a
+         run, and it holds six timestamps.
+         A row that compares a change against a baseline says, before the build, what it
+         means when the baseline itself fails the row's limit: AW-32's timing went ❌ by
+         protocol when the 1-unit baseline was OOM-killed at 4 GiB, though both pairs
+         favoured 16 units, and the owner kept them („Tak, wchodzi — szybciej i mniej pamięci”).
+         A row that needs the user to break something on a shared place on purpose (cancel
+         a job, fail a push) is a question at clarify, offered beside the local or lint proof
+         of the same rule: AW-32's cancelled-Mac row waited a month and was waived („po co
+         mam anulować aispirit macos?”).
+         A browser row that names what a person sees, a role's sentence or where a switch
+         lands, names the account that reaches it at that place and the line that renders
+         it on today's tree; a sentence no account reaches there, or a behaviour another
+         area owns, is a question at clarify, not a row.
+         A browser row that proves a control is refused or hidden for an account sets up, in
+         its own earlier steps, the state in which the control would otherwise show (AW-50's
+         G28 chose the only bucket in step 3, so step 4's member had nothing to press).
+      5. **Extra file**, only if the build needs it: `$NAME.contract.md` when the change
+         has a surface somebody else calls (RFC-2119 requirements with `GIVEN/WHEN/THEN`
+         scenarios a test derives from), or `$NAME.architecture.md` when it moves a
+         boundary (the parts, what each owns, what crosses). More than one agent building
+         means the extra file is required: it is the only thing they all read. A
+         contract scenario whose numbers a throwaway script computed states every input
+         it ran on (event times, list boundaries with their `sentAt`, the sending
+         rhythm), because the scratchpad goes with the session.
+      6. **Level.** Before the plan is handed on, hold it against the spec's level
+         (`references/levels.md`): each tripwire answered in a word, the caps counted
+         (`medium`: eight tasks). A tripwire that fires or a cap passed is
+         `set_level <higher> "architect: <why>"`, and the work goes on at that level in
+         this note. A plan that fits a lower level, with no tripwire, may be lowered
+         when the owner did not set the level: `set_level <lower> "architect: <why>"`.
+         Either is one line under `## Work` and in Feedback, not a question.
+    session_instructions: |
+      Before: `open_note architect hard "Architect — how"`, `bump architect doing "architect started"`,
+      `move_card Architect`. The clarify round here is the big one:
+      every decision point, then, at `high`, the plan and **who builds it**. After the feedback:
+      `bump developer doing "architect done: <one line>"`, then `move_card Developer`.
+      Where the project guards its moves (`references/shell.md`, *Guarded moves*) run
+      `agentink-cli check plan $ID` first and close every gap it names: the bump stops on the same
+      ones, and a complete plan is stored as the accepted one. Then,
+      at `medium` and `high`, stop: `/compact $ID: developer next`, then `/spec $ID`. At
+      `light` the developer follows in the same run.
+    clarify_guidance: |
+      Before asking, check existing ADRs and `## Decisions` in open and archived specs:
+      reuse settled decisions by citation, and when a prior decision must be overturned,
+      frame it as an explicit supersede/refute option instead of working around it.
+      Every decision point, the recommended option first, each as a full decision
+      brief (`references/decision-briefs.md`): the owner's earlier answers it rests on,
+      an analogy, the example as an ASCII picture and replayed under each option, a
+      plus and a minus per option, and a recommendation that says what would change it
+      and what the way back costs. At `high`, then whether the
+      plan stands and **who builds it** — one implementer, or an orchestrator over
+      several agents. At `medium` and `light` those two are not questions: the answers
+      to the decision points are the approval, one implementer builds, and in
+      `subagents` mode at `medium` two do when the tasks split into slices with
+      disjoint files; an architect with no decision point has *nothing to ask*.
+      Recommend several only when the tasks split into slices that touch different
+      files; in `subagents` mode recommend two whenever they do. An answer that changes the question gets a new decision point, not a
+      reworded old one.
+    critic_guidance: |
+      The hard critic reads the answered decisions, the plan and the gate rows, within
+      the level's budget. At `medium` it is one pass, before clarify, handed the
+      analyst's and the researcher's notes beside this one; a finding on their notes is
+      settled here and corrected in the summary. A second is bought only by an answer
+      that went against the recommendation or opened a decision point, or by a `blocks`
+      still open. After the last pass no `assumed` is written: the choice is asked. A finding
+      that changes an answer is *reopened* for the user.
+    deliverables:
+      - "**The ADR**, from the hook's template, status *proposed*: Context from the analyst's why and the researcher's constraints, Decision from the answers, Alternatives from the options that lost, Consequences from what the critic found and the user accepted. If nothing here is expensive to reverse, write no ADR and say so in the spec's `## Plan`; at `light` there is none by definition."
+      - "`## Feedback` in the note, then the summary: `## How` — the paragraph and the diagram; `## Decisions` — each as *question → answer, for, against, what lost*, and the ADR link. Then the spec's `## Plan` — delivers, built by, extra file, the ADR, the mechanism, the task list, the gate table with empty results. Log in the note and the spec."
+      - "**On a host** (`FLOW_MODE=folder`, INK-19) the spec and the extra file never enter a commit: the hub keeps them, and the daemon carries every change. The ADR does, at once: commit it by path on the mission's branch when it is written, as *proposed* (`docs(adr): propose <n> <title>`), so the developer's branch holds it. The notes and the summary are files under `notes_dir`, carried to the hub; the vault gets them only when Obsidian is on."
+    model_matrix:
+      light:
+        model: session
+      medium:
+        model: session
+      high:
+        model: session
+  - id: developer
+    title: Developer
+    description: |
+      Actor 4, the developer — build the plan's tasks, alone or over agents in worktrees; the reviewer, a fresh balanced critic, is its critic each round, the whole diff once and the round's delta after; then the commit by path with the hooks on. Ticks the Plan in the spec, moves the card to Developer.
+    prompt: |
+      **One implementer.** Work the tasks in order. Each task lands with the test that
+      proves it and is ticked in the spec when that test passes — the hook's
+      single-test command, one test by name, never the whole suite or a whole e2e
+      file, which run at the close and as a checkpoint every three committed tasks
+      (`references/build-cycle.md`) — and has been seen red once: a new
+      test run before the code, or the cycle's mutation of the task's own code
+      (`references/build-cycle.md`). A proof never seen red proves nothing and the
+      task stays unticked.
+
+      **Orchestrator.** Prepare and control, and write no feature code yourself.
+      *Prepare:* cut the tasks into slices whose files do not overlap; brief each agent
+      with its tasks, the files it owns and must not touch, the extra file (cited in code and
+      tests by the rule it states or by the ADR, never by its section or id, `§3.3`, `M26`:
+      close deletes it, and a comment lint, where the hook has one, runs only at the full
+      check: aiwatcher's `lint-comments.py` refuses `§n` only at `just check`), the guardrails
+      for its paths, the proof of each task, that it does not commit, and that before it
+      returns it stops every background command it started — a server, a `tail -f` — by
+      its PID and lists them (a port check does not see a `tail`); one worktree per agent. *Control:* read each agent's diff, not its summary; bring the slices in
+      one at a time, run the tests after each, send a slice back with what is wrong. A
+      slice that needs another slice's file is a planning mistake: stop and say so.
+
+      Tick each task as it lands and log it; the checklist is the progress record, kept
+      honest rather than tidy. Regenerate what the hook says is generated when the change
+      touches its source. `## Work` is the build log: what landed, what was hard, what
+      moved from the plan. An answer or a contract amendment made in the build that changes a number, a
+      response's shape or an operation's class is built with a search for the old value over
+      the gate rows and the harness, each hit changed or named in the round line: AW-56's G1
+      counted `{total, operations}` with `jq length`, and its G5 still called
+      `publish_prompt` metadata after CT2. A re-run — after a red gate, or a reopened decision — works the
+      unticked tasks only. A **fix** (the plan has one `fix:` task and no ADR) is proved
+      by the test that failed before and passes after; a fix that turns out to need a
+      decision is not a fix — write why under `## Work`, return, and the session runs
+      `bump architect doing "not a fix: <why>"` and `reopen architect "not a fix: <why>"`.
+    session_instructions: |
+      Before: `open_note developer balanced "Developer"`, `bump developer doing "build started"`,
+      `move_card Developer`. Every agent this actor starts — the
+      developer in `subagents` mode, its slices in worktrees, the reviewer each round —
+      runs with the `model` and `effort` the spec's level gives it (`spec-flow`, *Who
+      runs on what*): the builders `sonnet`/`high` at `light` and `opus`/`high` above
+      it, the reviewer `opus`/`high` at `light` and `opus`/`xhigh` above it, never
+      weaker than the builder. At `high`, in `subagents` mode, the fix of an item that
+      is red a second time goes to a builder at `xhigh`: the higher effort is spent
+      where the first attempt failed, not on every task. After the feedback:
+      `bump qa doing "developer done: <sha> <subject>"`, `move_card QA`,
+      `reopen qa "developer done: <sha>"` (when `05-qa.md` already exists from a prior pass).
+      Where the project guards its moves (`references/shell.md`, *Guarded moves*) the bump
+      asks for every task ticked and the gate command green on this code: run
+      `agentink-cli check run $ID gate` on the final tree, as the cycle's whole verification, before it. Then, at `medium` and `high`,
+      stop: `/compact $ID: qa next`, then `/spec $ID`. At `light` the session goes on
+      to the gate and the close in this run.
+      In `subagents` mode the subagent writes `## Work` and `## Clarify` and returns;
+      the session writes `## Critique` and `## Feedback`, runs the verification,
+      commits and bumps.
+    clarify_guidance: |
+      A task that needs a decision nobody took is not yours to take: write the question
+      and return. An owner's verdict that a control does not do what it shows, such as a
+      filter that does not narrow, is a defect: the recommended option keeps the control
+      and makes it work, in this spec or in one opened now; removing it is offered, never
+      recommended.
+    critic_guidance: |
+      The **build cycle** from `spec-flow`: the session takes the tree (`snap`), starts
+      the reviewer and runs the tests while it reads, then fixes, in rounds; the first
+      review reads the whole diff and each later one the round's delta. You are the
+      *fixes* step: each round you get the review's findings, the
+      failing proofs and the red rows, work them, and write what changed under `## Work`
+      — the fix and nothing beside it: an improvement nobody asked for is new code the
+      delta review has to read, and a round it may cost;
+      the session logs the round under `## Critique`. A path you had to touch that fires
+      a tripwire of `references/levels.md` the plan does not name is not yours to carry
+      quietly: write it under `## Work`, return, and the session raises the level
+      (`set_level`, `bump architect doing "raised to <level>: <why>"`, `reopen architect
+      "raised to <level>"`), which ends the run. A finding that says the plan is
+      wrong is *for the user*. The local tier ends green, then the hook's verification
+      runs whole (at `light` the push hook's run of it is that run, where the hook has
+      one and the cycle pushes this branch), then you commit; the CI tier pushes the branch and watches the
+      pipeline the hook names, a red job being a round — unless the branch deploys,
+      which is the user's push.
+    deliverables:
+      - "**Commit**, once the local tier is green. Stage by path — the files this spec changed, the spec, the extra file, the ADR — never the whole tree. Hooks on; the hook names the message rule; a failing hook is fixed and the commit made again, never bypassed. Then the CI tier, as the cycle says; on a host there is none. **On a host** (`FLOW_MODE=folder`, INK-19) the spec and the extra file are never staged: they travel through the hub, and git skips them in a mission's worktree. Stage the files the change made and the ADR. Take `main` only with `agentink-cli host merge-main`, never `git merge`, `rebase` or `pull`: git refuses those when `main` changed the spec too. A conflict it leaves elsewhere is yours to resolve and commit. Do not push: the host cannot write to GitHub, and the hub takes the branch after the turn and pushes it; the panel says where it stands."
+      - "`## Feedback` in the note: what shipped, the commit sha, the pipeline's result, what the critic found and what became of it, what qa should look at first. Log in the note. The spec's line is the session's `bump qa doing \"developer done: …\"`, so add none of your own."
+    model_matrix:
+      light:
+        model: sonnet
+        effort: high
+      medium:
+        model: opus
+        effort: high
+      high:
+        model: opus
+        effort: high
+  - id: qa
+    title: QA
+    description: |
+      Actor 5, qa — run the change where the product runs, in the places the plan named, and record what it actually printed; paid or shared steps go to the user. Fills the gate results in the spec, moves the card to QA.
+    prompt: |
+      Read `## Plan › Gate`, the hook's gate places and the developer's `## Critique`
+      (the build cycle's rounds), then:
+      1. The hook's verification command whole, on the final committed tree: cite the
+         cycle's run or the push hook's run at this commit, else run it; a red run is
+         a round back to the developer.
+      2. Each gate row where it says. A local row the cycle ran green at this very commit
+         is cited from that round, with its output; a row the commit has moved since, or
+         the cycle never ran, you run — start the place, run, stop it again, and report
+         what you left running. A live row an agent runs goes through the kit's step script,
+         which refuses to start after a Stop or without the previous step's recorded verdict,
+         for every step, cleanup included; a sentence in the brief is not that guard (AW-55: an
+         agent chained two steps past a Stop in attempt-4; once `row.sh` refused that,
+         attempt-5's agent still chained the two steps it does not cover).
+      3. The summary's `## What` against the table: a promise with no row is a row to
+         run, or a question.
+
+      **Where the project guards its moves** (`references/shell.md`, *Guarded moves*) the
+      hub keeps the results, and only a result it holds opens the way to Done:
+      - a row with a command: `agentink-cli check run $ID <row>…`, or `--all`; `gate` is the
+        verification command. A row the cycle ran through `agentink-cli` on this code is current
+        already: `agentink-cli check status $ID` says which are, and which went stale and why.
+      - a browser or by-hand row an agent may do: `agentink-cli check seen $ID <row> --saw "<what it
+        showed>" --evidence <file>`, `--failed` when it was red, with the picture or the log
+        kept under `.data/qa/<ID>/`.
+      - a row at the owner's place: the owner confirms it in the panel, or it is waived.
+      - a row the owner lets go: `agentink-cli check waive $ID <row> --why "<why>"` asks them in the
+        Inbox. Exit 4 is a wait, so `bump qa blocked`; only their yes waives the row.
+
+      `## Work`: each row with the full output that matters, and anything seen on the way
+      that is not a row.
+    session_instructions: |
+      Before: `open_note qa none "QA"`, `bump qa doing "gate started"`, `move_card QA`.
+      qa's subagents run with the `model` and `effort` the level gives (`spec-flow`,
+      *Who runs on what*).
+      Before qa's agents start, their row sets add up to `open_rows "$SPEC"`, the gate rows whose Result holds neither ✅ nor ⏭; a hand-off names qa's rows from it, never from the tasks it built. UB-28's hand-offs named G15–G26, and close found G1–G13 never run.
+      A row the user has to run comes back as a question: hand them the exact command,
+      and a row with no command, where the user's eye is the proof, as numbered steps — where to
+      go, what to click, what should happen, what to reply — never as the row's Behaviour text
+      (TE-2's owner answered rows 5 and 19 „nie rozumiem” until they came back as steps);
+      `bump qa blocked "<row> waiting on the user: <command>"`, and write their result
+      into the row in their words. After the feedback — green: `bump done doing "qa done:
+      gate green"` (where the project guards its moves it asks for a result of every row on
+      this code, and stores what it saw as the acceptance), then, at `high`, stop: `/compact $ID: close next`, then `/spec $ID`;
+      at `light` and `medium` the close follows in this run. Red:
+      `bump developer doing "gate red: <rows>"`, `move_card Developer`,
+      `reopen developer "gate red: <rows>"`, `reopen qa "gate red: <rows>"`, then stop:
+      `/compact $ID: developer next`, then `/spec $ID` (at `light` the fix follows in
+      this run, under the cycle's cap of two rounds).
+      In `subagents` mode the subagent writes `## Work` and `## Clarify` and returns;
+      the session writes `## Feedback` and the gate results, runs the verification,
+      commits and bumps. On a host (`FLOW_MODE=folder`, INK-19) the spec reaches the hub
+      through agentink-cli and the daemon: nothing of it is staged or committed, and nothing is pushed.
+    clarify_guidance: |
+      A row whose place the hook marks as the user's — anything paid, anything that
+      changes a shared machine or cluster: write the exact command as the question and
+      return. A row that waits only on the clock, such as a scheduled job's first run,
+      is put to the user once every other row is green, with the option the owner took
+      on AW-36: close now, and open a verification-only spec whose one row is that read,
+      its task ticked, at QA and blocked on the user.
+      A user's row that comes back in a later session is read through `/spec $ID`, which
+      resumes qa at the row and ends in `## Feedback` and the bump, never written straight
+      into the spec: AW-32's vps rows were recorded on 2026-11-18 by a plans session, qa's
+      Feedback stayed empty, and the spec sat `qa / blocked` until a plans review on 11-19.
+    deliverables:
+      - "Write *Result* into each gate row of the spec — `✅ <what it showed>` or `❌ <what it showed>` — and the verification line above the table. A Result cell holds no `|`: a reading that has one (vitest's `1 passed | 18 skipped`) is written with `,`. After writing the Results and before the commit, `grep '^| G' \"$SPEC\" | awk -F'|' '{print NF}' | sort -u` prints one number, the header's. UB-37's G1–G4 split and stayed in `open_rows`, and a stray `||` in every row went into qa's commit until the close. Red: add `- [ ] fix: <row id> — <what was red>` under the spec's tasks for each red row, and say in `## Feedback` what is red and why; the fix is the developer's, and then the red rows and anything the fix could have moved run again. Green: `## Feedback` with what was proved where. Log in the note and the spec."
+    model_matrix:
+      light:
+        model: session
+      medium:
+        model: opus
+        effort: medium
+      high:
+        model: opus
+        effort: high
+  - id: done
+    title: Done
+    description: Accepted ADR, green gate, archived record, and optional post-mortem.

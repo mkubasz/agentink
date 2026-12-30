@@ -5,7 +5,7 @@ import { line } from '/assets/core/plain-text.js';
 import { panelText } from '/assets/steward/i18n.js';
 import { hostErrorText, hostOptions, hostPreviewNotes } from '/assets/hosts.js';
 import { missionInputError } from './mission-validation.js';
-import { canFocus, canStop, heldText, waitText, waitView } from '/assets/app/mission-waiting.js';
+import { canFocus, canStop, heldText, parseNotBeforeInput, waitText, waitView } from '/assets/app/mission-waiting.js';
 import { worksInFolder, worktreeBox, worktreeText } from '/assets/app/mission-worktree.js';
 
 const REMOVE_TIMEOUT_MS = 10 * 60_000; // as long as the hub gives git
@@ -117,6 +117,22 @@ export function createMissionDialogController(ctx) {
       renderMissionHistoryInDialog();
     } catch (err) {
       showBanner(`Could not stop mission: ${err.message}`, 'error');
+    }
+  }
+
+  async function finishMission(missionId) {
+    try {
+      const m = await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/finish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      if (m?.end_unconfirmed) showBanner(waitView(m, state.missions).text, 'error');
+      else showBanner(`Finished mission ${missionId} cleanly.`);
+      await refreshAll();
+      renderMissionHistoryInDialog();
+    } catch (err) {
+      showBanner(`Could not finish mission: ${err.message}`, 'error');
     }
   }
 
@@ -595,10 +611,15 @@ export function createMissionDialogController(ctx) {
   function readMissionFormInputs() {
     const rawPrompt = document.getElementById('m-prompt')?.value.trim() ?? '';
     const attachments = getMissionDialogAttachments();
+    const depRaw = document.getElementById('m-depends-on')?.value?.trim() ?? '';
+    const dependsOn = depRaw ? depRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    const notBeforeRaw = document.getElementById('m-not-before')?.value?.trim() ?? '';
+    const parsedNotBefore = parseNotBeforeInput(notBeforeRaw);
     return {
       project: document.getElementById('m-project')?.value || '',
       host: selectedMissionHost(),
       cwd: selectedMissionHost() ? '' : (document.getElementById('m-cwd')?.value.trim() ?? ''),
+      specId: document.getElementById('m-spec-id')?.value?.trim() ?? '',
       profile: document.getElementById('m-profile')?.value || 'agy',
       prompt: attachments ? attachments.compose(rawPrompt) : rawPrompt,
       workflow: document.getElementById('m-workflow')?.value || 'Single Mission',
@@ -607,7 +628,68 @@ export function createMissionDialogController(ctx) {
       tags: normalizeTags(document.getElementById('m-tags')?.value ?? ''),
       skipPermissions: Boolean(document.getElementById('m-skip-permissions')?.checked),
       worktree: Boolean(document.getElementById('m-worktree')?.checked),
+      dependsOn,
+      notBeforeRaw,
+      notBefore: parsedNotBefore.ok ? parsedNotBefore.iso : '',
+      notBeforePreview: parsedNotBefore,
+      preClarify: Boolean(document.getElementById('m-pre-clarify')?.checked),
+      autoExit: Boolean(document.getElementById('m-auto-exit')?.checked),
     };
+  }
+
+  function syncMissionDependencyOptions(selectedSlug) {
+    const sel = document.getElementById('m-depends-on');
+    if (!sel || sel.tagName !== 'SELECT') return;
+    const prev = sel.value || '';
+    const eligible = (state.missions ?? []).filter((m) =>
+      !m.host
+      && (m.project || '') === (selectedSlug || '')
+      && (['queued', 'launching', 'running'].includes(m.status) || (m.status === 'finished' && !m.end_unconfirmed && !m.end_dirty)),
+    );
+    const keepPrev = eligible.some((m) => m.mission_id === prev);
+    const opts = [
+      el('option', { value: '', selected: !keepPrev }, 'None (start immediately)'),
+      ...eligible.map((m) => {
+        const label = `${m.spec_id || m.mission_id.slice(0, 8)} · ${m.status} · ${(m.prompt || '').slice(0, 40)}`;
+        return el('option', { value: m.mission_id, selected: keepPrev && m.mission_id === prev }, label);
+      }),
+    ];
+    sel.replaceChildren(...opts);
+    sel.value = keepPrev ? prev : '';
+  }
+
+  function syncQueueScheduleHints(f) {
+    const schedPreview = document.getElementById('m-not-before-preview');
+    if (schedPreview) {
+      if (!f.notBeforeRaw) {
+        schedPreview.textContent = '';
+        schedPreview.hidden = true;
+      } else if (!f.notBeforePreview.ok) {
+        schedPreview.textContent = f.notBeforePreview.error;
+        schedPreview.hidden = false;
+      } else {
+        schedPreview.textContent = f.notBeforePreview.label;
+        schedPreview.hidden = false;
+      }
+    }
+
+    const warnEl = document.getElementById('m-skip-permissions-warning');
+    if (warnEl) {
+      const unattended = f.dependsOn.length > 0 || Boolean(f.notBeforeRaw) || f.autoExit;
+      if (f.autoExit && !f.skipPermissions && (f.profile === 'agy' || f.profile === 'claude')) {
+        warnEl.textContent = `auto_exit on ${f.profile} requires Auto-approve tool permissions (--dangerously-skip-permissions).`;
+        warnEl.hidden = false;
+      } else if (unattended && !f.skipPermissions && (f.profile === 'agy' || f.profile === 'claude')) {
+        warnEl.textContent = 'Unattended queue warning: permissions default OFF; the agent may pause for approval overnight unless you opt in.';
+        warnEl.hidden = false;
+      } else if (f.skipPermissions) {
+        warnEl.textContent = 'Auto-approve is ON for this mission only (never persisted across launches).';
+        warnEl.hidden = false;
+      } else {
+        warnEl.textContent = '';
+        warnEl.hidden = true;
+      }
+    }
   }
 
   function missionPreviewSignature(proj, f) {
@@ -766,6 +848,7 @@ export function createMissionDialogController(ctx) {
     }
     syncMissionWorktree(); // sets the box, so it comes before the form is read
     const f = readMissionFormInputs();
+    syncQueueScheduleHints(f);
     const inputError = validateMissionInputs(f);
     const result = inputError ? { ok: false, error: inputError, text: '' } : buildMissionOutput(proj, f);
 
@@ -831,6 +914,19 @@ export function createMissionDialogController(ctx) {
 
     const dialog = document.getElementById('mission-dialog');
     syncMissionProjectOptions(target?.slug || '');
+    syncMissionDependencyOptions(target?.slug || '');
+    const skipPermEl = document.getElementById('m-skip-permissions');
+    if (skipPermEl) skipPermEl.checked = false;
+    const specIdEl = document.getElementById('m-spec-id');
+    if (specIdEl) specIdEl.value = opts.specId || '';
+    const depEl = document.getElementById('m-depends-on');
+    if (depEl) depEl.value = opts.dependsOn || '';
+    const nbEl = document.getElementById('m-not-before');
+    if (nbEl) nbEl.value = opts.notBefore || '';
+    const prepEl = document.getElementById('m-pre-clarify');
+    if (prepEl) prepEl.checked = Boolean(opts.preClarify);
+    const autoExitEl = document.getElementById('m-auto-exit');
+    if (autoExitEl) autoExitEl.checked = Boolean(opts.autoExit);
     const overrideCheck = document.getElementById('m-cwd-override');
     if (overrideCheck) overrideCheck.checked = false;
     const cwdEl = document.getElementById('m-cwd');
@@ -855,7 +951,8 @@ export function createMissionDialogController(ctx) {
     }
     if (opts.workflow) {
       const wfSel = document.getElementById('m-workflow');
-      if (wfSel && [...wfSel.options].some((o) => o.value === opts.workflow)) {
+      const wfOptions = Array.isArray(wfSel?.options) ? wfSel.options : [...(wfSel?.options ?? [])];
+      if (wfSel && (!wfOptions.length || wfOptions.some((o) => o.value === opts.workflow))) {
         wfSel.value = opts.workflow;
       }
     }
@@ -926,6 +1023,16 @@ export function createMissionDialogController(ctx) {
       return;
     }
 
+    if (f.notBeforeRaw && !f.notBeforePreview.ok) {
+      showMissionFormError(f.notBeforePreview.error, document.getElementById('m-not-before'));
+      return;
+    }
+
+    if (f.autoExit && !f.skipPermissions && (f.profile === 'agy' || f.profile === 'claude')) {
+      showMissionFormError(`auto_exit requires Auto-approve tool permissions (--dangerously-skip-permissions) on ${f.profile}.`);
+      return;
+    }
+
     cancelPendingPreview();
     errEl.hidden = true;
     statusEl.textContent = f.host ? `Wysyłam misję do ${f.host}…` : 'Launching in Rex…';
@@ -949,6 +1056,7 @@ export function createMissionDialogController(ctx) {
         body: JSON.stringify({
           host: f.host || undefined,
           cwd: f.cwd || undefined,
+          spec_id: f.specId || undefined,
           profile: f.profile,
           model: f.model,
           effort: f.effort,
@@ -958,6 +1066,10 @@ export function createMissionDialogController(ctx) {
           idempotency_key: state.missionIdempKey,
           skip_permissions: f.skipPermissions || undefined,
           worktree: f.worktree || undefined,
+          depends_on: f.dependsOn.length ? f.dependsOn : undefined,
+          not_before: f.notBefore || undefined,
+          pre_clarify: f.preClarify || undefined,
+          auto_exit: f.autoExit || undefined,
         }),
       });
     } catch (err) {
@@ -1087,6 +1199,7 @@ export function createMissionDialogController(ctx) {
     focusMission,
     sendMissionInput,
     stopMission,
+    finishMission,
     reopenMission,
     requeueMission,
     releaseMission,
@@ -1095,6 +1208,7 @@ export function createMissionDialogController(ctx) {
     renderMissionDialogMeta,
     renderMissionHistoryInDialog,
     applySelectedMissionProfileDefaults,
+    syncMissionDependencyOptions,
     syncMissionWorkflowOptions,
     syncMissionCwdVisibility,
     syncMissionHostOptions,

@@ -3,8 +3,10 @@ package dispatchmission
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
@@ -70,10 +72,33 @@ func (h *Handler) previewWorktree(ctx context.Context, order mission.QueuedData,
 }
 
 // startOf is the commit that the mission starts from, and how much of its folder nobody
-// has committed. A directory of its own starts from the project's commit, clean.
-func startOf(ctx context.Context, order mission.QueuedData) (gitrepo.State, error) {
+// has committed. A directory of its own starts from the project's commit, clean — or,
+// when the mission depends on a single worktree parent, from that parent's clean
+// EndCommit on refs/heads/agentink/<parent> (ADR 0077).
+func (h *Handler) startOf(ctx context.Context, order mission.QueuedData, forDispatch bool) (gitrepo.State, error) {
 	if order.Worktree == nil {
 		return gitrepo.ReadState(ctx, order.Cwd), nil
+	}
+
+	if parent, ok := mission.WorktreeParent(order.DependsOn, h.missions.Get); ok {
+		if !forDispatch && !mission.IsTerminalMissionStatus(parent.Status) {
+			return gitrepo.State{}, nil
+		}
+
+		if !mission.IsCleanlyFinished(parent) || parent.EndCommit == "" {
+			return gitrepo.State{}, fmt.Errorf("dispatchmission: worktree parent %s is not cleanly finished", parent.MissionID)
+		}
+
+		got, err := gitrepo.Output(ctx, order.Home(), "rev-parse", "--verify", "--quiet", "refs/heads/"+parent.Worktree.Branch+"^{commit}")
+		if err != nil {
+			return gitrepo.State{}, fmt.Errorf("dispatchmission: parent worktree branch %s missing: %w", parent.Worktree.Branch, err)
+		}
+
+		if head := strings.TrimSpace(string(got)); head != parent.EndCommit {
+			return gitrepo.State{}, fmt.Errorf("dispatchmission: parent worktree branch %s moved (%s != %s)", parent.Worktree.Branch, head, parent.EndCommit)
+		}
+
+		return gitrepo.State{Head: parent.EndCommit}, nil
 	}
 
 	base, err := gitworktree.ReadBase(ctx, order.Home())

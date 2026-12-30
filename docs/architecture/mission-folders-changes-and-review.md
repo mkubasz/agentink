@@ -1,10 +1,11 @@
 # Mission folders, changes and review
 
-How the hub keeps two missions out of each other's files, says what one mission changed, and lets the
-owner send it back. Built in [INK-27](../specs/archive/INK-27-mission-isolation-change-review-and-verification.md).
+How the hub keeps two missions out of each other's files, schedules dependency-aware overnight runs, says what one mission changed, and lets the
+owner send it back. Built in [INK-27](../specs/archive/INK-27-mission-isolation-change-review-and-verification.md) and extended in [INK-73](../specs/INK-73-dependency-aware-mission-queue-and-pre-clarified-overnight-runs.md).
 Decisions and their reasons: [ADR 0033](../adr/0033-one-mission-per-folder-and-worktrees-by-choice.md)
-(folders and worktrees) and [ADR 0034](../adr/0034-mission-changes-by-evidence-and-reviews-in-the-hub.md)
-(evidence and reviews). This note holds the rules that the code follows and that a reader cannot see in
+(folders and worktrees), [ADR 0034](../adr/0034-mission-changes-by-evidence-and-reviews-in-the-hub.md)
+(evidence and reviews), and [ADR 0077](../adr/0077-dependency-aware-mission-queue-pre-clarify-and-declarative-spec-flow.md)
+(dependency queue, read-only pre-clarification, and unattended completion). This note holds the rules that the code follows and that a reader cannot see in
 one place.
 
 ```mermaid
@@ -47,9 +48,16 @@ flowchart LR
 | `slots` | the limit of active missions |
 | `runtime` | the first answer of Rex after a restart of the hub |
 | `launching_off` | the owner to switch launching on |
+| `dependency` | an upstream parent mission in `depends_on` to finish cleanly |
+| `dependency_blocked` | an upstream parent failed, stopped, ended unconfirmed, or ended dirty (`EndDirty > 0`) |
+| `not_before` | the mission's scheduled UTC `not_before` timestamp |
+| `pre_clarifying` | the read-only pre-clarification pass to finish |
+| `prep_questions` | the owner to confirm open Inbox questions from pre-clarification |
+| `prep_failed` | the owner to retry or stop after a failed/interrupted pre-clarification pass |
 
-A mission whose folder is free never waits behind one whose folder is taken. While something waits with
-`runtime` or `folder_unsure`, the dispatcher asks Rex every 30 s, outside its lock.
+A mission whose folder is free never waits behind one whose folder is taken, and a mission blocked on `dependency`, `dependency_blocked`, `not_before`, `pre_clarifying`, `prep_questions`, or `prep_failed` never claims `claimed[folder]` (eliminating head-of-line folder starvation). While something waits with `runtime` or `folder_unsure`, the dispatcher asks Rex every 30 s, outside its lock; `dispatchLoop` wakes `not_before` missions via a single managed timer (zero per-mission goroutines).
+
+**Unattended completion & pre-clarification (ADR 0077):** Interactive Rex sessions stay inspectable (`exit.on_completion: false`) and finish cleanly via `agentink-cli mission finish [id]` (detaching from HTTP request cancellation via `context.WithoutCancel` before closing the Rex block) or opt-in `auto_exit` (`-p` / `exit 0`, allowed only with `skip_permissions: true` on `agy`/`claude`, or `pi`). Optional two-stage read-only pre-clarification runs a headless CLI with `AGENTINK_HOOK_DISABLE=1`, stripped `REX_*`/`HERDR_PANE_ID`, and zero shell/write tools, validates strict JSON questions against `contracts/question.schema.json` before posting to Inbox (`agent: {"orchestrator": "none"}`), and injects only `question_id` + `agentink-cli answer <id> --json` references (Security Guardrail #13) within `MaxPromptBytes` at execution dispatch. See [mission-queue-and-preclarify.mmd](diagrams/mission-queue-and-preclarify.mmd).
 
 **An unconfirmed end** (`end_unconfirmed`) is set when Rex missed three polls, when a launch or reopen was
 cut after the hub had asked Rex for the pane, when the mission was stopped during its launch, when Rex
@@ -66,7 +74,8 @@ that, or freed by the owner, starts at once, and fails with Rex's words when Rex
 ## 2. A mission's own worktree
 
 - Directory `<project>/.agentink/worktrees/<mission-id>`, branch `agentink/<mission-id>`, made from the
-  project's `HEAD` when the mission's turn comes. Repository hooks are off while git makes or removes it.
+  project's `HEAD` when the mission's turn comes — or, for a dependent mission with a single clean worktree parent `A` (`status == finished`, `!end_unconfirmed`, `end_dirty == 0`), branched directly from `A`'s final commit on `agentink/<A>` without auto-merge (ADR 0077). Repository hooks are off while git makes or removes it.
+- **Removing it** refuses with `KeptForDependent` (`reason: "dependent"`) while any `queued` or `launching` mission lists this mission in `depends_on`.
 - Refused for a mission that leads a spec (`spec_id`, the `spec-flow` workflow, or `/spec` in the prompt),
   because the hub reads specs from the project folder. INK-29 lifts this. The rule is one domain function.
 - A mission is reopened in its worktree only when git knows the directory as a finished one. Otherwise the
@@ -126,8 +135,7 @@ opens another. Only the panel's listener writes; the socket and `ink review show
   quote. The hub decides this, not the panel.
 - **Send back** types one line into the agent's pane: the review's id, the mission's id and
   `ink review show <id>`. No path and none of the owner's words are in it (security.md, row 13).
-- **Accept** changes no file and no branch. It stops the mission by default, which frees the folder; when
-  the end is not confirmed the answer says so.
+- **Accept** changes no file and no branch. For local missions (`Host == ""`) with `Close: true`, it finishes cleanly via `Finish` (`EventMissionFinished`), freeing the folder and unblocking waiting dependents (ADR 0077); remote host missions (`Host != ""`) keep `Stop` (`EventMissionStopped`). When the end is not confirmed the answer says so.
 - A delivery that cannot happen ends as `ReviewDeliveryFailed` with a reason: a held folder, an agent that
   waits for a permission (the line and its Enter would answer it), a mission on another machine, a restart
   of the hub. Nothing is sent again by itself; the owner presses the button.

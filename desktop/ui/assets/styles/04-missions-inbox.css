@@ -2814,3 +2814,15 @@ dialog.sheet-dialog.mr-dialog {
 .host-preview-note {
   margin: 0;
 }
+
+.mission-schedule-preview {
+  display: block;
+  margin-top: 4px;
+  color: var(--primary);
+}
+
+.mission-perm-warning {
+  display: block;
+  margin-top: 4px;
+  color: var(--destructive);
+}

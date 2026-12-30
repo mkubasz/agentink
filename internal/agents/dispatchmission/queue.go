@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -27,11 +28,21 @@ type queuedMission struct {
 	stopping bool // its stop is being written: it does not start, and nobody waits for it
 }
 
-// WakeEvents are the events after which a folder or a slot may be free: a mission
-// ended, or an ended one went on outside Rex, where it holds nothing.
+// WakeEvents are the events after which a queued mission may become eligible:
+// an upstream mission ended or was released/reopened, pre-clarification or answers
+// settled, or a queued mission was requeued.
 func WakeEvents() []string {
 	return []string{
-		mission.EventMissionFinished, mission.EventMissionFailed, mission.EventMissionStopped, mission.EventMissionReopened,
+		mission.EventMissionFinished,
+		mission.EventMissionFailed,
+		mission.EventMissionStopped,
+		mission.EventMissionReopened,
+		mission.EventMissionEndConfirmed,
+		mission.EventMissionRequeued,
+		mission.EventMissionPrepFinished,
+		runtime.EventConfirmed,
+		mission.EventBatchConfirmed,
+		mission.EventQuestionWithdrawn,
 	}
 }
 
@@ -63,6 +74,10 @@ func (h *Handler) Close() {
 		h.mu.Lock()
 		h.closed = true
 		h.mu.Unlock()
+
+		if h.prepRunner != nil {
+			h.prepRunner.Close()
+		}
 
 		if h.cancel != nil {
 			h.cancel()
@@ -119,7 +134,39 @@ func (h *Handler) removeQueuedLocked(missionID string) {
 func (h *Handler) dispatchLoop(ctx context.Context) {
 	defer h.wg.Done()
 
-	var again <-chan time.Time
+	var (
+		timer *time.Timer
+		again <-chan time.Time
+	)
+
+	stopTimer := func() {
+		if timer != nil {
+			timer.Stop()
+			timer = nil
+		}
+
+		again = nil
+	}
+	defer stopTimer()
+
+	arm := func(d time.Duration) {
+		stopTimer()
+
+		if d <= 0 {
+			h.signalDispatch()
+
+			return
+		}
+
+		if h.after != nil {
+			again = h.after(d)
+
+			return
+		}
+
+		timer = time.NewTimer(d)
+		again = timer.C
+	}
 
 	for {
 		select {
@@ -129,12 +176,42 @@ func (h *Handler) dispatchLoop(ctx context.Context) {
 		case <-again:
 		}
 
-		again = nil
+		stopTimer()
 
-		if err := h.drainQueue(ctx); err != nil {
-			again = time.After(launchRetryAfter)
+		err := h.drainQueue(ctx)
+		if delay, ok := h.nextWakeDelay(err != nil); ok {
+			arm(delay)
 		}
 	}
+}
+
+func (h *Handler) nextWakeDelay(retry bool) (time.Duration, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	now := h.now().UTC()
+
+	var (
+		minDelay time.Duration
+		hasDelay bool
+	)
+
+	for _, q := range h.queue {
+		if q.stopping || q.NotBefore == nil || !q.NotBefore.After(now) {
+			continue
+		}
+
+		d := q.NotBefore.Sub(now)
+		if !hasDelay || d < minDelay {
+			minDelay, hasDelay = d, true
+		}
+	}
+
+	if retry && (!hasDelay || launchRetryAfter < minDelay) {
+		return launchRetryAfter, true
+	}
+
+	return minDelay, hasDelay
 }
 
 // drainQueue starts every mission whose turn has come. The error says that one is
@@ -188,7 +265,7 @@ func (h *Handler) composeQueued(ctx context.Context, q queuedMission) (turn, err
 	}
 
 	var err error
-	if t.start, err = startOf(ctx, q.QueuedData); err != nil {
+	if t.start, err = h.startOf(ctx, q.QueuedData, true); err != nil {
 		return t, err
 	}
 

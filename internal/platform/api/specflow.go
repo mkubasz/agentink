@@ -1,5 +1,16 @@
 package api
 
+import "time"
+
+// SpecMissionOverlay summarizes the highest-priority active mission linked to a spec card (ADR 0077).
+type SpecMissionOverlay struct {
+	MissionID  string     `json:"mission_id"`
+	State      string     `json:"state"`
+	Prepared   bool       `json:"prepared,omitempty"`
+	NotBefore  *time.Time `json:"not_before,omitempty"`
+	WaitReason string     `json:"wait_reason,omitempty"`
+}
+
 // SpecTask is one checklist item parsed from a spec's ## Plan section.
 type SpecTask struct {
 	Index int    `json:"index"`
@@ -9,26 +20,27 @@ type SpecTask struct {
 
 // SpecSummary is one Kanban card / compact spec list row.
 type SpecSummary struct {
-	Project       string   `json:"project"`
-	ID            string   `json:"id"`
-	Title         string   `json:"title"`
-	Path          string   `json:"path"`
-	Step          string   `json:"step"`
-	Status        string   `json:"status"`
-	Column        string   `json:"column"`
-	Level         string   `json:"level,omitempty"`
-	Mode          string   `json:"mode,omitempty"`
-	Branch        string   `json:"branch,omitempty"`
-	Area          string   `json:"area,omitempty"`
-	PlanID        string   `json:"plan_id,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
-	Summary       string   `json:"summary,omitempty"`
-	Updated       string   `json:"updated,omitempty"`
-	SpecHash      string   `json:"spec_hash"`
-	TasksTotal    int      `json:"tasks_total"`
-	TasksDone     int      `json:"tasks_done"`
-	OpenQuestions int      `json:"open_questions"`
-	Archived      bool     `json:"archived,omitempty"`
+	Project        string              `json:"project"`
+	ID             string              `json:"id"`
+	Title          string              `json:"title"`
+	Path           string              `json:"path"`
+	Step           string              `json:"step"`
+	Status         string              `json:"status"`
+	Column         string              `json:"column"`
+	Level          string              `json:"level,omitempty"`
+	Mode           string              `json:"mode,omitempty"`
+	Branch         string              `json:"branch,omitempty"`
+	Area           string              `json:"area,omitempty"`
+	PlanID         string              `json:"plan_id,omitempty"`
+	Tags           []string            `json:"tags,omitempty"`
+	Summary        string              `json:"summary,omitempty"`
+	Updated        string              `json:"updated,omitempty"`
+	SpecHash       string              `json:"spec_hash"`
+	TasksTotal     int                 `json:"tasks_total"`
+	TasksDone      int                 `json:"tasks_done"`
+	OpenQuestions  int                 `json:"open_questions"`
+	Archived       bool                `json:"archived,omitempty"`
+	MissionOverlay *SpecMissionOverlay `json:"mission_overlay,omitempty"`
 }
 
 // SpecAgentContext holds technical metadata collapsed by default in the UI.

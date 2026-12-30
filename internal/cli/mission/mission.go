@@ -4,8 +4,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mkubasz/agentink/internal/cli/clikit"
 
@@ -15,7 +17,7 @@ import (
 
 func (c *cli) mission(args []string) error {
 	if len(args) == 0 {
-		return clikit.Usage("mission needs a subcommand: ls, show, resume, reopen, preview, launch, focus, send or stop")
+		return clikit.Usage("mission needs a subcommand: ls, show, resume, reopen, preview, launch, focus, send, finish, requeue or stop")
 	}
 
 	switch args[0] {
@@ -35,6 +37,10 @@ func (c *cli) mission(args []string) error {
 		return c.missionFocus(args[1:])
 	case "send":
 		return c.missionSend(args[1:])
+	case "finish":
+		return c.missionFinish(args[1:])
+	case "requeue":
+		return c.missionRequeue(args[1:])
 	case "stop":
 		return c.missionStop(args[1:])
 	default:
@@ -205,14 +211,26 @@ func (c *cli) missionLaunch(args []string) error {
 	shareFolder := fs.Bool("share-folder", false, "start also when another mission works in the folder")
 	worktree := fs.Bool("worktree", false, "work in a directory of its own: a git worktree from the project's last commit")
 	skipPermissions := fs.Bool("skip-permissions", false, "auto-approve agent tool permissions (--dangerously-skip-permissions)")
+	notBeforeFlag := fs.String("not-before", "", "optional RFC 3339 start time (e.g. 2026-12-31T02:00:00Z)")
+	preClarify := fs.Bool("pre-clarify", false, "run read-only pre-clarification before execution dispatch")
+	autoExit := fs.Bool("auto-exit", false, "run in non-interactive print/exit-0 mode when allowed")
 
-	var tags clikit.StringSliceFlag
+	var (
+		tags      clikit.StringSliceFlag
+		dependsOn clikit.StringSliceFlag
+	)
 
 	fs.Var(&tags, "tag", "mission tag (repeatable)")
+	fs.Var(&dependsOn, "depends-on", "upstream mission id that must finish cleanly first (repeatable)")
 
 	pos, err := clikit.ParseInterspersed(fs, args)
 	if err != nil || len(pos) > 1 {
 		return clikit.Usage("mission launch takes a prompt via --prompt or one positional argument")
+	}
+
+	notBefore, err := parseNotBeforeFlag(*notBeforeFlag)
+	if err != nil {
+		return err
 	}
 
 	prompt := *promptFlag
@@ -250,6 +268,10 @@ func (c *cli) missionLaunch(args []string) error {
 		SkipPermissions: *skipPermissions,
 		ShareFolder:     *shareFolder,
 		Worktree:        *worktree,
+		DependsOn:       []string(dependsOn),
+		NotBefore:       notBefore,
+		PreClarify:      *preClarify,
+		AutoExit:        *autoExit,
 	})
 	if err != nil {
 		return err
@@ -350,6 +372,91 @@ func (c *cli) missionStop(args []string) error {
 
 		return clikit.Linef("stopped %s (%s)%s\n", m.MissionID, m.Status, unsure)
 	})
+}
+
+func (c *cli) missionFinish(args []string) error {
+	if len(args) > 1 {
+		return clikit.Usage("mission finish takes at most one argument: [mission-id]")
+	}
+
+	missionID := ""
+	if len(args) == 1 {
+		missionID = strings.TrimSpace(args[0])
+	}
+
+	if missionID == "" {
+		missionID = strings.TrimSpace(os.Getenv("AGENTINK_MISSION_ID"))
+	}
+
+	if missionID == "" {
+		return clikit.Usage("mission finish requires <mission-id> or AGENTINK_MISSION_ID")
+	}
+
+	ctx, cancel := c.Ctx()
+	defer cancel()
+
+	m, err := c.Client.FinishMission(ctx, missionID)
+	if err != nil {
+		return err
+	}
+
+	return c.Print(m, func() string {
+		return clikit.Linef("finished %s (%s)\n", m.MissionID, m.Status)
+	})
+}
+
+func (c *cli) missionRequeue(args []string) error {
+	fs := flag.NewFlagSet("agentink-cli mission requeue", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	shareFolder := fs.Bool("share-folder", false, "start also when another mission works in the folder")
+	worktree := fs.Bool("worktree", false, "give the waiting mission a worktree of its own")
+	notBeforeFlag := fs.String("not-before", "", "new RFC 3339 start time")
+	clearNotBefore := fs.Bool("clear-not-before", false, "clear scheduled start time")
+	retryPrep := fs.Bool("retry-prep", false, "retry failed read-only pre-clarification")
+
+	pos, err := clikit.ParseInterspersed(fs, args)
+	if err != nil || len(pos) != 1 {
+		return clikit.Usage("mission requeue takes <mission-id> and at least one option")
+	}
+
+	notBefore, err := parseNotBeforeFlag(*notBeforeFlag)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := c.Ctx()
+	defer cancel()
+
+	m, err := c.Client.RequeueMission(ctx, pos[0], api.RequeueMissionRequest{
+		ShareFolder:    *shareFolder,
+		Worktree:       *worktree,
+		NotBefore:      notBefore,
+		ClearNotBefore: *clearNotBefore,
+		RetryPrep:      *retryPrep,
+	})
+	if err != nil {
+		return err
+	}
+
+	return c.Print(m, func() string {
+		return clikit.Linef("requeued %s (%s)\n", m.MissionID, m.Status)
+	})
+}
+
+func parseNotBeforeFlag(raw string) (*time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+
+	parsed, err := time.Parse(time.RFC3339, trimmed)
+	if err != nil {
+		return nil, clikit.Usage(fmt.Sprintf("invalid --not-before %q: must be RFC 3339", trimmed))
+	}
+
+	utc := parsed.UTC()
+
+	return &utc, nil
 }
 
 func (c *cli) missionReopen(args []string) error {

@@ -5,17 +5,28 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"sort"
 	"strings"
 	"testing/fstest"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
+const (
+	workflowBannerStart = "<!-- agentink:workflow-banner:start -->"
+	workflowBannerEnd   = "<!-- agentink:workflow-banner:end -->"
+	stageConfigStart    = "<!-- agentink:stage-config:start -->"
+	stageConfigEnd      = "<!-- agentink:stage-config:end -->"
+)
+
+var stockActorStages = []string{"analyst", "researcher", "architect", "developer", "qa"}
+
+var modelMatrixLevelOrder = []string{"light", "medium", "high"}
+
 // BuildCustomSkillFS builds an in-memory fs.FS overlaid on top of base embedded
 // skills, embedding the user's active WorkflowDefinition and WorkflowContent YAML
-// plus rendered per-stage command briefs and a customized spec-flow/SKILL.md so
-// `agentink-cli spec sync` refreshes agent skills from the user's own workflow rather than
-// clobbering them with stock markdown.
+// plus rendered per-stage command briefs and an idempotent spec-flow/SKILL.md
+// banner so `agentink-cli spec sync` refreshes agent skills non-destructively.
 func BuildCustomSkillFS(base fs.FS, wf api.WorkflowDefinition, content *api.WorkflowContent, contentYAML string) (fs.FS, error) {
 	if base == nil {
 		return nil, fmt.Errorf("%w: nil base filesystem", ErrInvalidSource)
@@ -97,39 +108,190 @@ func overlayStageCommands(out fstest.MapFS, wf api.WorkflowDefinition, content *
 		}
 	}
 
+	activeStageIDs := make(map[string]bool, len(wf.Stages))
+
 	for _, st := range wf.Stages {
 		if st.Terminal || st.Role == "backlog" || st.Role == "done" {
 			continue
 		}
 
+		activeStageIDs[st.ID] = true
+
 		sc, hasContent := stageContentByID[st.ID]
 		cmdPath := path.Join(skillSpecFlow, "commands", "spec-"+st.ID+".md")
-		_, existsInStock := out[cmdPath]
+		existingCmd, existsInStock := out[cmdPath]
 
-		if !shouldRenderStageCommand(wf.ID, st, hasContent, existsInStock) {
+		if existsInStock {
+			patched := patchStockStageCommand(string(existingCmd.Data), wf, st, sc, hasContent)
+			out[cmdPath] = &fstest.MapFile{
+				Data: []byte(patched),
+				Mode: 0o644,
+			}
+		} else {
+			out[cmdPath] = &fstest.MapFile{
+				Data: []byte(renderStageCommandMarkdown(wf, st, sc)),
+				Mode: 0o644,
+			}
+		}
+
+		stubPath := path.Join("spec-"+st.ID, "SKILL.md")
+		if _, hasStub := out[stubPath]; !hasStub {
+			out[stubPath] = &fstest.MapFile{
+				Data: []byte(renderStageSkillStub(wf, st, sc)),
+				Mode: 0o644,
+			}
+		}
+	}
+
+	// Remove unused stock stage commands and skill stubs for non-stock workflows.
+	for _, stockID := range stockActorStages {
+		if activeStageIDs[stockID] {
 			continue
 		}
 
-		out[cmdPath] = &fstest.MapFile{
-			Data: []byte(renderStageCommandMarkdown(wf, st, sc, existsInStock)),
-			Mode: 0o644,
+		delete(out, path.Join(skillSpecFlow, "commands", "spec-"+stockID+".md"))
+
+		stubPrefix := "spec-" + stockID + "/"
+		for k := range out {
+			if strings.HasPrefix(k, stubPrefix) {
+				delete(out, k)
+			}
 		}
 	}
 }
 
-func shouldRenderStageCommand(wfID string, st api.StageDefinition, hasContent, existsInStock bool) bool {
-	if !existsInStock {
+// patchStockStageCommand preserves the canonical ## Session and ## Brief sections of a
+// stock command file, replacing only the ## Session body when sc.SessionInstructions is
+// explicitly set and appending an idempotent workflow configuration block.
+func patchStockStageCommand(existing string, wf api.WorkflowDefinition, st api.StageDefinition, sc api.WorkflowStageContent, hasContent bool) string {
+	doc := strings.ReplaceAll(existing, "\r\n", "\n")
+
+	if sess := strings.TrimSpace(sc.SessionInstructions); sess != "" {
+		doc = replaceMarkdownSection(doc, "## Session", sess)
+	}
+
+	doc = stripSentinelBlock(doc, stageConfigStart, stageConfigEnd)
+
+	if !hasStageOverlayMetadata(st, sc, hasContent) {
+		return ensureTrailingNewline(doc)
+	}
+
+	block := renderStockStageOverlayBlock(wf, st, sc)
+	if block == "" {
+		return ensureTrailingNewline(doc)
+	}
+
+	return strings.TrimRight(doc, "\n") + "\n\n" + block + "\n"
+}
+
+func hasStageOverlayMetadata(st api.StageDefinition, sc api.WorkflowStageContent, hasContent bool) bool {
+	if st.Model != "" || st.Effort != "" || st.DefaultLevel != "" || st.Critic != "" || strings.TrimSpace(st.PromptHint) != "" {
 		return true
 	}
 
-	if wfID == skillSpecFlow && !hasContent && st.PromptHint == "" {
+	if !hasContent {
 		return false
 	}
 
-	return hasContent || st.PromptHint != "" || st.Model != "" || st.Effort != "" || st.DefaultLevel != ""
+	return strings.TrimSpace(sc.Prompt) != "" ||
+		strings.TrimSpace(sc.ClarifyGuidance) != "" ||
+		strings.TrimSpace(sc.CriticGuidance) != "" ||
+		len(sc.Deliverables) > 0 ||
+		len(sc.ModelMatrix) > 0
+}
+
+func renderStockStageOverlayBlock(wf api.WorkflowDefinition, st api.StageDefinition, sc api.WorkflowStageContent) string {
+	var b strings.Builder
+
+	b.WriteString(stageConfigStart + "\n")
+	fmt.Fprintf(&b, "## Active Workflow Configuration (`%s`)\n\n", wf.ID)
+
+	if st.DefaultLevel != "" {
+		fmt.Fprintf(&b, "- **Recommended level:** `%s`\n", st.DefaultLevel)
+	}
+
+	if st.Model != "" || st.Effort != "" {
+		fmt.Fprintf(&b, "- **Recommended model / effort:** `%s` / `%s`\n", fallbackDash(st.Model), fallbackDash(st.Effort))
+	}
+
+	if st.Critic != "" {
+		fmt.Fprintf(&b, "- **Fresh critic:** `%s`\n", st.Critic)
+	}
+
+	writeModelMatrixMarkdown(&b, sc.ModelMatrix)
+
+	if p := strings.TrimSpace(sc.Prompt); p != "" {
+		b.WriteString("\n### Stage Guidance\n\n" + p + "\n")
+	} else if hint := strings.TrimSpace(st.PromptHint); hint != "" {
+		b.WriteString("\n### Stage Guidance\n\n" + hint + "\n")
+	}
+
+	if cg := strings.TrimSpace(sc.ClarifyGuidance); cg != "" {
+		b.WriteString("\n### Clarify Guidance\n\n" + cg + "\n")
+	}
+
+	if cr := strings.TrimSpace(sc.CriticGuidance); cr != "" {
+		b.WriteString("\n### Critic Checklist\n\n" + cr + "\n")
+	}
+
+	if len(sc.Deliverables) > 0 {
+		b.WriteString("\n### Deliverables\n\n")
+
+		for _, d := range sc.Deliverables {
+			if tr := strings.TrimSpace(d); tr != "" {
+				fmt.Fprintf(&b, "- %s\n", tr)
+			}
+		}
+	}
+
+	b.WriteString("\n" + stageConfigEnd)
+
+	return b.String()
+}
+
+// replaceMarkdownSection replaces the body under heading (e.g. "## Session") up to
+// the next level-2 heading ("## "), keeping all other sections intact.
+func replaceMarkdownSection(doc, heading, newBody string) string {
+	lines := strings.Split(doc, "\n")
+	startIdx := -1
+
+	for i, line := range lines {
+		if strings.TrimSpace(line) == heading {
+			startIdx = i
+
+			break
+		}
+	}
+
+	if startIdx < 0 {
+		return strings.TrimRight(doc, "\n") + "\n\n" + heading + "\n" + strings.TrimSpace(newBody) + "\n"
+	}
+
+	endIdx := len(lines)
+	for i := startIdx + 1; i < len(lines); i++ {
+		if strings.HasPrefix(lines[i], "## ") {
+			endIdx = i
+
+			break
+		}
+	}
+
+	var out []string
+
+	out = append(out, lines[:startIdx+1]...)
+	out = append(out, strings.Split(strings.TrimSpace(newBody), "\n")...)
+
+	if endIdx < len(lines) {
+		out = append(out, "")
+		out = append(out, lines[endIdx:]...)
+	}
+
+	return strings.Join(out, "\n")
 }
 
 func injectCustomSkillHeader(baseSkillMD string, wf api.WorkflowDefinition, content *api.WorkflowContent) string {
+	cleaned := stripSentinelBlock(strings.ReplaceAll(baseSkillMD, "\r\n", "\n"), workflowBannerStart, workflowBannerEnd)
+
 	var banner strings.Builder
 
 	label := wf.Label
@@ -137,7 +299,8 @@ func injectCustomSkillHeader(baseSkillMD string, wf api.WorkflowDefinition, cont
 		label = wf.ID
 	}
 
-	fmt.Fprintf(&banner, "\n> **Active AgentInk Workflow:** `%s` (%s) — generated non-destructively from `.agentink/workflow.json` & `.agentink/spec-flow.yaml`.\n", wf.ID, label)
+	banner.WriteString("\n" + workflowBannerStart + "\n")
+	fmt.Fprintf(&banner, "> **Active AgentInk Workflow:** `%s` (%s) — generated non-destructively from `.agentink/workflow.json` & `.agentink/spec-flow.yaml`.\n", wf.ID, label)
 	banner.WriteString("> Read `references/custom-workflow.md`, `workflow.json`, and `spec-flow.yaml` beside this file for this workspace's exact stage sequence, model/effort tiers, and actor prompts.\n")
 
 	if content != nil && len(content.Rules) > 0 {
@@ -150,18 +313,86 @@ func injectCustomSkillHeader(baseSkillMD string, wf api.WorkflowDefinition, cont
 		}
 	}
 
-	banner.WriteByte('\n')
+	banner.WriteString(workflowBannerEnd + "\n")
 
 	// Insert right after YAML frontmatter closing fence if present.
-	if strings.HasPrefix(baseSkillMD, "---\n") {
-		if end := strings.Index(baseSkillMD[4:], "\n---\n"); end >= 0 {
+	if strings.HasPrefix(cleaned, "---\n") {
+		if end := strings.Index(cleaned[4:], "\n---\n"); end >= 0 {
 			cut := 4 + end + 5
+			rest := strings.TrimLeft(cleaned[cut:], "\n")
 
-			return baseSkillMD[:cut] + banner.String() + baseSkillMD[cut:]
+			return cleaned[:cut] + banner.String() + "\n" + rest
 		}
 	}
 
-	return banner.String() + baseSkillMD
+	return strings.TrimLeft(banner.String(), "\n") + "\n" + strings.TrimLeft(cleaned, "\n")
+}
+
+func stripSentinelBlock(doc, startMarker, endMarker string) string {
+	for {
+		start := strings.Index(doc, startMarker)
+		if start < 0 {
+			return doc
+		}
+
+		afterStart := start + len(startMarker)
+
+		endRel := strings.Index(doc[afterStart:], endMarker)
+		if endRel < 0 {
+			return doc
+		}
+
+		end := afterStart + endRel + len(endMarker)
+		if end < len(doc) && doc[end] == '\n' {
+			end++
+		}
+
+		prefix := strings.TrimRight(doc[:start], "\n")
+		suffix := strings.TrimLeft(doc[end:], "\n")
+
+		switch {
+		case prefix == "":
+			doc = suffix
+		case suffix == "":
+			doc = prefix + "\n"
+		default:
+			doc = prefix + "\n\n" + suffix
+		}
+	}
+}
+
+func ensureTrailingNewline(s string) string {
+	if s == "" || strings.HasSuffix(s, "\n") {
+		return s
+	}
+
+	return s + "\n"
+}
+
+func renderStageSkillStub(wf api.WorkflowDefinition, st api.StageDefinition, sc api.WorkflowStageContent) string {
+	desc := strings.TrimSpace(st.Description)
+	if desc == "" {
+		desc = strings.TrimSpace(sc.Description)
+	}
+
+	if desc == "" {
+		desc = fmt.Sprintf("Run the %s stage of workflow %s. Use for $spec-%s requests.", st.Label, wf.ID, st.ID)
+	}
+
+	label := st.Label
+	if label == "" {
+		label = st.ID
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "---\nname: spec-%s\ndescription: %q\n---\n\n", st.ID, desc)
+	fmt.Fprintf(&b, "# Spec %s\n\n", label)
+	b.WriteString("Arguments: `[ID]` from the user's message.\n\n")
+	fmt.Fprintf(&b, "Read `../spec-flow/SKILL.md`, then `../spec-flow/commands/spec-%s.md` as the\n", st.ID)
+	b.WriteString("full brief. Follow the Codex adapter, shell contract and approval boundaries in\n")
+	b.WriteString("the shared skill. Stop after this actor's feedback.\n")
+
+	return b.String()
 }
 
 func renderCustomWorkflowMarkdown(wf api.WorkflowDefinition, content *api.WorkflowContent) string {
@@ -231,6 +462,52 @@ func formatModelEffort(model, effort string) string {
 	return m
 }
 
+func writeModelMatrixMarkdown(b *strings.Builder, matrix map[string]api.WorkflowModelTier) {
+	if len(matrix) == 0 {
+		return
+	}
+
+	levels := orderedMatrixLevels(matrix)
+	if len(levels) == 0 {
+		return
+	}
+
+	b.WriteString("\n### Model Matrix\n\n")
+	b.WriteString("| Level | Model | Effort |\n")
+	b.WriteString("|---|---|---|\n")
+
+	for _, lv := range levels {
+		tier := matrix[lv]
+		fmt.Fprintf(b, "| `%s` | %s | %s |\n", lv, fallbackDash(tier.Model), fallbackDash(tier.Effort))
+	}
+}
+
+func orderedMatrixLevels(matrix map[string]api.WorkflowModelTier) []string {
+	out := make([]string, 0, len(matrix))
+	seen := make(map[string]bool, len(matrix))
+
+	for _, lv := range modelMatrixLevelOrder {
+		if tier, ok := matrix[lv]; ok && (strings.TrimSpace(tier.Model) != "" || strings.TrimSpace(tier.Effort) != "") {
+			out = append(out, lv)
+			seen[lv] = true
+		}
+	}
+
+	var extras []string
+
+	for lv, tier := range matrix {
+		if seen[lv] || (strings.TrimSpace(tier.Model) == "" && strings.TrimSpace(tier.Effort) == "") {
+			continue
+		}
+
+		extras = append(extras, lv)
+	}
+
+	sort.Strings(extras)
+
+	return append(out, extras...)
+}
+
 func writeTransitionsMarkdown(b *strings.Builder, transitions []api.TransitionRule) {
 	if len(transitions) == 0 {
 		return
@@ -298,6 +575,15 @@ func writeOneStageBriefMarkdown(b *strings.Builder, sc api.WorkflowStageContent)
 		b.WriteString(strings.TrimSpace(sc.Description) + "\n\n")
 	}
 
+	if sc.SessionInstructions != "" {
+		b.WriteString("**Session:**\n\n" + strings.TrimSpace(sc.SessionInstructions) + "\n\n")
+	}
+
+	if len(sc.ModelMatrix) > 0 {
+		writeModelMatrixMarkdown(b, sc.ModelMatrix)
+		b.WriteByte('\n')
+	}
+
 	if sc.Prompt != "" {
 		b.WriteString("**Instructions:**\n\n" + strings.TrimSpace(sc.Prompt) + "\n\n")
 	}
@@ -321,36 +607,46 @@ func writeOneStageBriefMarkdown(b *strings.Builder, sc api.WorkflowStageContent)
 	}
 }
 
-func renderStageCommandMarkdown(wf api.WorkflowDefinition, st api.StageDefinition, sc api.WorkflowStageContent, _ bool) string {
+func renderStageCommandMarkdown(wf api.WorkflowDefinition, st api.StageDefinition, sc api.WorkflowStageContent) string {
 	var b strings.Builder
 
-	desc := st.Description
-	if desc == "" {
-		desc = sc.Description
-	}
+	writeStageCommandHeader(&b, wf, st, sc)
+	writeStageCommandGuidance(&b, st, sc)
+	fmt.Fprintf(&b, "## Status Update\n\nMove card via `agentink-cli spec move <ID> %s --note \"...\"` when entering or advancing this stage.\n", st.ID)
 
-	if desc == "" {
-		desc = fmt.Sprintf("Run stage %s (%s) of workflow %s.", st.Label, st.ID, wf.ID)
-	}
+	return b.String()
+}
 
-	fmt.Fprintf(&b, "---\ndescription: %q\nargument-hint: \"[ID]\"\n---\n\n", desc)
-	fmt.Fprintf(&b, "# /spec-%s `[ID]`\n\n", st.ID)
-	fmt.Fprintf(&b, "Stage **%s** (`%s`) of workflow **%s** (`%s`).\n\n", st.Label, st.ID, wf.Label, wf.ID)
+func writeStageCommandHeader(b *strings.Builder, wf api.WorkflowDefinition, st api.StageDefinition, sc api.WorkflowStageContent) {
+	desc := firstNonEmpty(st.Description, sc.Description, fmt.Sprintf("Run stage %s (%s) of workflow %s.", st.Label, st.ID, wf.ID))
 
-	fmt.Fprintf(&b, "- **Role:** `%s`\n", fallbackDash(st.Role))
+	fmt.Fprintf(b, "---\ndescription: %q\nargument-hint: \"[ID]\"\n---\n\n", desc)
+	fmt.Fprintf(b, "# /spec-%s `[ID]`\n\n", st.ID)
+	fmt.Fprintf(b, "Stage **%s** (`%s`) of workflow **%s** (`%s`).\n\n", st.Label, st.ID, wf.Label, wf.ID)
+	fmt.Fprintf(b, "- **Role:** `%s`\n", fallbackDash(st.Role))
 
 	if st.DefaultLevel != "" {
-		fmt.Fprintf(&b, "- **Recommended level:** `%s`\n", st.DefaultLevel)
+		fmt.Fprintf(b, "- **Recommended level:** `%s`\n", st.DefaultLevel)
 	}
 
 	if st.Model != "" || st.Effort != "" {
-		fmt.Fprintf(&b, "- **Recommended model / effort:** `%s` / `%s`\n", fallbackDash(st.Model), fallbackDash(st.Effort))
+		fmt.Fprintf(b, "- **Recommended model / effort:** `%s` / `%s`\n", fallbackDash(st.Model), fallbackDash(st.Effort))
 	}
 
 	if st.Critic != "" {
-		fmt.Fprintf(&b, "- **Fresh critic:** `%s`\n", st.Critic)
+		fmt.Fprintf(b, "- **Fresh critic:** `%s`\n", st.Critic)
 	}
 
+	if sess := strings.TrimSpace(sc.SessionInstructions); sess != "" {
+		b.WriteString("\n## Session\n\n" + sess + "\n")
+	}
+
+	if len(sc.ModelMatrix) > 0 {
+		writeModelMatrixMarkdown(b, sc.ModelMatrix)
+	}
+}
+
+func writeStageCommandGuidance(b *strings.Builder, st api.StageDefinition, sc api.WorkflowStageContent) {
 	b.WriteString("\n## Instructions\n\n")
 
 	switch {
@@ -359,7 +655,7 @@ func renderStageCommandMarkdown(wf api.WorkflowDefinition, st api.StageDefinitio
 	case strings.TrimSpace(st.PromptHint) != "":
 		b.WriteString(strings.TrimSpace(st.PromptHint) + "\n\n")
 	default:
-		fmt.Fprintf(&b, "Execute the **%s** stage with cited evidence (`path:line`). Route any owner clarifying or decision questions through `agentink-cli ask --round-id <id> --wait 5m`.\n\n", st.Label)
+		fmt.Fprintf(b, "Execute the **%s** stage with cited evidence (`path:line`). Route any owner clarifying or decision questions through `agentink-cli ask --round-id <id> --wait 5m`.\n\n", st.Label)
 	}
 
 	if strings.TrimSpace(sc.ClarifyGuidance) != "" {
@@ -374,15 +670,21 @@ func renderStageCommandMarkdown(wf api.WorkflowDefinition, st api.StageDefinitio
 		b.WriteString("## Deliverables\n\n")
 
 		for _, d := range sc.Deliverables {
-			fmt.Fprintf(&b, "- %s\n", d)
+			fmt.Fprintf(b, "- %s\n", d)
 		}
 
 		b.WriteByte('\n')
 	}
+}
 
-	fmt.Fprintf(&b, "## Status Update\n\nMove card via `agentink-cli spec move <ID> %s --note \"...\"` when entering or advancing this stage.\n", st.ID)
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
 
-	return b.String()
+	return ""
 }
 
 func fallbackDash(s string) string {

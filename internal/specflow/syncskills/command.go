@@ -54,6 +54,10 @@ var ErrUnknownAgent = errors.New("syncskills: unknown agent")
 // ErrInvalidSource indicates the skill source directory is missing required files.
 var ErrInvalidSource = errors.New("syncskills: invalid skill source")
 
+// ErrSelfSyncProtected indicates ScopeProject sync targeted a repository containing
+// skills_embed.go, which embeds .agents/skills as the canonical source.
+var ErrSelfSyncProtected = errors.New("syncskills: refusing project sync onto repository with skills_embed.go")
+
 // canonicalOrder puts agents before claude so intra-repo symlinks from
 // .claude to .agents observe updated files first.
 var canonicalOrder = []string{AgentAgents, AgentClaude, AgentAgy, AgentPi, AgentCodex}

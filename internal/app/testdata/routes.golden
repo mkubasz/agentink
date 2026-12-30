@@ -77,6 +77,7 @@ POST /v1/missions	400	415
 POST /v1/missions/preview	400	415
 POST /v1/missions/register	400	415
 POST /v1/missions/{id}/activity	400	415
+POST /v1/missions/{id}/finish	403	415
 POST /v1/missions/{id}/focus	403	415
 POST /v1/missions/{id}/input	400	415
 POST /v1/missions/{id}/push/drop	404	415

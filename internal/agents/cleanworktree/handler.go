@@ -122,7 +122,7 @@ func (h *Handler) check(ctx context.Context, m api.MissionView, w gitworktree.Wo
 	}
 
 	has := mission.WorktreeContents{
-		Working: h.working(w), Uncommitted: left.Uncommitted, Untracked: left.Untracked, Unmerged: left.Unmerged,
+		Working: h.working(w), Dependents: h.dependents(m.MissionID), Uncommitted: left.Uncommitted, Untracked: left.Untracked, Unmerged: left.Unmerged,
 		Ignored: slices.DeleteFunc(left.Ignored, func(name string) bool { return isHubsOwn(w.Dir, name) }),
 	}
 
@@ -168,6 +168,26 @@ func (h *Handler) working(w gitworktree.Worktree) []api.MissionView {
 	}
 
 	return in
+}
+
+// dependents are active queued or launching missions that depend on missionID and
+// therefore still need its branch intact before their own worktree is created (ADR 0077).
+func (h *Handler) dependents(missionID string) []string {
+	var deps []string
+
+	for _, other := range h.missions.Active() {
+		if other.Status != mission.MissionStatusQueued && other.Status != mission.MissionStatusLaunching {
+			continue
+		}
+
+		if slices.Contains(other.DependsOn, missionID) {
+			deps = append(deps, other.MissionID)
+		}
+	}
+
+	slices.Sort(deps)
+
+	return deps
 }
 
 // isHubsOwn reports the hooks file that the hub wrote for the agent.
