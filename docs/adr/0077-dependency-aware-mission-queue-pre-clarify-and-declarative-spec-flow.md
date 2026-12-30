@@ -1,8 +1,8 @@
 # 0077 — Dependency-aware mission queue, read-only pre-clarification, and declarative `.agentink/` spec-flow
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-30, INK-73 gate G1–G11 confirmed)
 - **Date:** 2026-12-30
-- **Spec:** [docs/specs/INK-73-dependency-aware-mission-queue-and-pre-clarified-overnight-runs.md](../specs/INK-73-dependency-aware-mission-queue-and-pre-clarified-overnight-runs.md) · **Decision points:** D1–D19 (owner answers 2026-12-30)
+- **Spec:** [docs/specs/archive/INK-73-dependency-aware-mission-queue-and-pre-clarified-overnight-runs.md](../specs/archive/INK-73-dependency-aware-mission-queue-and-pre-clarified-overnight-runs.md) · **Decision points:** D1–D19 (owner answers 2026-12-30)
 - **Amends:** [ADR 0013](0013-generalized-workflows-agent-runtime-and-batched-rounds.md) (`:42,62`), [ADR 0033](0033-one-mission-per-folder-and-worktrees-by-choice.md) (`:31-37,40-42,78-79`; preserves `:95-96`)
 
 ## Context
@@ -58,9 +58,9 @@
 ## Consequences
 
 - **Positive:** Dependent and scheduled overnight runs work durably across restarts with read-only evening pre-clarification (`Guardrail #13`), clean `agentink/<A>` worktree chaining without auto-merge, live Quest Board overlays without frontmatter drift, and clean declarative `.agentink/` `spec-flow` migration with non-destructive `spec sync`.
-- **Trade-offs & residual risks (surfaced by Hard Critic Round 1):**
+- **Trade-offs & residual risks (surfaced by Hard Critic Round 1 & verified in QA):**
   - `watchmissions` reads only `last_exit.exit_code` from Rex (`rex_runtime.go:370-410`, zero stdout/scrollback), so an opt-in `auto_exit` run on `agy` relies on `skip_permissions: true` suppressing headless permission auto-denial; interactive + `mission finish` avoids this completely.
-  - `agy --mode plan --print=<p>` clean JSON output (zero tool calls) and `pi -p` after OAuth re-login remain unverified on live models until gate row `G11`.
+  - `claude` read-only pre-clarification + Inbox + Guardrail #13 (verified on decoded Rex stdin JSON via `rex-trace.sh`) + `mission finish` is proved live in `G11`; `agy --mode plan --print=<p>` clean JSON output and `pi -p` after OAuth re-login remain follow-up live profile checks.
   - Pre-clarification relies on models honoring the strict JSON stdout format; malformed prose lands safely in `prep_failed` (`RetryPrep` withdraws any partial failed round before re-running).
-  - `internal/platform/api` (`3209/3250`) and `internal/agents/dispatchmission` (`3020/3050`) in `internal/arch/size_test.go` receive additive DTOs / `finish.go` + queue/timer/prep wiring and receive documented `INK-73` ceiling adjustments in Coordinator Task 8; `internal/app` stays under `3300` via extraction into leaf packages `app/{specbridge,prepbridge}`.
-- **Verification:** Proved by `INK-73` gate rows `G1`–`G9` (`local`: `just gate && just race && just contracts && just e2e`), `G10` (`live Rex`: free `just smoke-queue-rehearsal`), and `G11` (`paid, owner starts`: `just smoke-queue-live`).
+  - `internal/agents/dispatchmission` ceiling in `internal/arch/size_test.go` was raised from `3050` to `3550` for `finish.go` + queue/timer/prep wiring; `internal/platform/api` (`3242/3250`) and `internal/app` (`3256/3300`) stayed under existing ceilings via leaf packages `app/{specbridge,prepbridge}`.
+- **Verification:** Confirmed on commit `1963f59` by `INK-73` gate rows `G1`–`G9` (`local`: `just gate && just race && just contracts && just e2e`), `G10` (`live Rex`: free `just smoke-queue-rehearsal`), and `G11` (`paid, owner starts`: `just smoke-queue-live claude`).
