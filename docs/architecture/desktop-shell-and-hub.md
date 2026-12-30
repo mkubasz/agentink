@@ -42,6 +42,18 @@ flowchart LR
 The hub's TCP listener is off. `web.sock` serves the routes the TCP panel serves today (no `/v1/devices*`,
 launch routes behind the local guard); the full `hub.sock` stays for the CLI.
 
+### Which hub the desktop uses (INK-74, [ADR 0078](../adr/0078-the-desktop-application-attaches-to-the-running-hub.md))
+
+The diagram above is the private hub. The Wails shell looks for a running `agentinkd` first
+(`desktop/shell/hubfind`), on the socket `agentink-cli` would use:
+
+| At start | The shell uses | Window title |
+|---|---|---|
+| A hub answers `GET /v1/status` and has a web API | that hub's loopback web API, the same as `agentink-web`; it never stops the hub | `AgentInk — Wails` |
+| Nothing listens on the socket, or `--private` | its own private hub over `web.sock` | `AgentInk — Wails (private hub)` |
+| A hub listens but has no web API or fails to answer | nothing: the start fails with the reason | none |
+| `--preview` | a disposable private hub, without looking | `AgentInk — Wails (temporary preview)` |
+
 ## Remote mode (tablets, or a desktop using another hub)
 
 ```mermaid

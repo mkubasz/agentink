@@ -82,6 +82,10 @@ tauri-preview: tauri-build
 # Build the desktop application: Wails only (ADR 0055). GPUI and Tauri are built by naming them.
 desktop-build: wails-build
 
+# Build and start the desktop application on the running agentinkd, the same hub as the web panel (ADR 0078); `--private` uses its own hub.
+desktop-run *args: wails-build
+    ./.bin/desktop/agentink {{args}}
+
 # Open the desktop application (Wails only, ADR 0055) on a disposable profile.
 desktop-preview: wails-preview
 

@@ -45,7 +45,7 @@ flowchart TB
 | `internal/platform/` | Shared infrastructure: `eventlog`, `bus`, `duckindex`, `httpapi`, `grpcapi`, `gitworktree`, `config`, `redact`, `webdav`, `specguard` |
 | `internal/app/` | Composition root: the only place that wires slices together |
 | `internal/web/` | The embedded panel: static assets, no frontend build step |
-| `desktop/{tauri,wails,gpui}` | Desktop shells, each starting its own private hub |
+| `desktop/{tauri,wails,gpui}` | Desktop shells, each starting its own private hub; Wails uses the running `agentinkd` first (ADR 0078) |
 | `contracts/` | JSON schemas, validated in tests, not generated (ADR 0008) |
 | `worker/` | Python handwriting worker, a local service (ADR 0007) |
 | `sandboxes/` | Sandbox catalog templates (INK-50) |

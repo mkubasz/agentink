@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"io/fs"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"sync"
 
+	"github.com/mkubasz/agentink/desktop/shell/hubfind"
 	"github.com/mkubasz/agentink/desktop/shell/mcpdev"
 	"github.com/mkubasz/agentink/desktop/shell/platform"
 	"github.com/mkubasz/agentink/desktop/shell/supervisor"
@@ -22,6 +23,7 @@ import (
 
 func main() {
 	preview := flag.Bool("preview", false, "use a disposable hub profile")
+	private := flag.Bool("private", false, "use the application's own hub and data even when agentinkd is running")
 	fluid := flag.Bool("fluidui", false, "also open the experimental native FluidUI inbox window (or set WAILS_EXP_FLUIDUI=1)")
 	mcp := flag.Bool("mcp", false, "run the Wails MCP server on loopback with a token; needs `just wails-mcp-build` (or set WAILS_MCP=1)")
 	flag.Parse()
@@ -33,26 +35,43 @@ func main() {
 		log.Printf("MCP endpoint: %s", info.Endpoint)
 		log.Printf("MCP bearer token: %s", info.Token)
 	}
-	if err := run(*preview, fluidUIEnabled(*fluid), info); err != nil {
+	if err := run(*preview, *private, fluidUIEnabled(*fluid), info); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(preview, fluid bool, mcp mcpdev.Info) error {
+func run(preview, private, fluid bool, mcp mcpdev.Info) error {
 	plat := platform.Current()
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
+	// The running hub first, so the window shows what the web panel shows (INK-74, ADR 0078).
+	var shared *hubfind.Hub
+	if !preview && !private {
+		found, err := hubfind.Find(context.Background(), os.Getenv)
+		switch {
+		case err == nil:
+			shared = &found
+			log.Printf("using the running agentinkd %s at %s, data in %s", found.Version, found.URL, found.DataDir)
+		case errors.Is(err, hubfind.ErrNotRunning):
+			log.Print("no agentinkd is running: starting a private hub")
+		default:
+			return fmt.Errorf("%w (--private starts the application's own hub)", err)
+		}
+	}
 	title := "AgentInk — Wails"
 	var home string
-	if preview {
+	switch {
+	case shared != nil:
+	case preview:
 		title += " (temporary preview)"
 		home, err = os.MkdirTemp("", "agentink-wails-")
 		if err != nil {
 			return err
 		}
-	} else {
+	default:
+		title += " (private hub)"
 		dir, err := plat.DataDir("com.aispiritlabs.agentink.wails")
 		if err != nil {
 			return err
@@ -62,20 +81,24 @@ func run(preview, fluid bool, mcp mcpdev.Info) error {
 			return err
 		}
 	}
-	h, err := supervisor.Start(plat, filepath.Join(filepath.Dir(exe), "agentinkd"+plat.ExeSuffix()), home, preview)
+	var h *supervisor.Hub       // nil with a shared hub: the shell never stops that one
+	var hubDone <-chan struct{} // nil, so never ready, with a shared hub
+	server := uiserver.Options{Fonts: pagesfonts.FS}
+	if shared != nil {
+		server.HubURL = shared.URL
+	} else if h, err = supervisor.Start(plat, filepath.Join(filepath.Dir(exe), "agentinkd"+plat.ExeSuffix()), home, preview); err == nil {
+		server.HubSocket = h.Socket()
+		hubDone = h.Done()
+	}
 	panel := ""
 	var proxy *mcpdev.PanelProxy
 	var web *uiserver.Server
 	if err == nil {
-		// The shell, not the hub, serves the UI and proxies /v1 to the hub's web socket (INK-54).
-		var uiFiles fs.FS
+		// The shell, not the hub, serves the UI and proxies /v1 to the hub (INK-54).
 		if dir := os.Getenv("AGENTINK_UI_DIR"); dir != "" {
-			uiFiles = os.DirFS(dir)
+			server.UI = os.DirFS(dir)
 		}
-		if web, err = uiserver.Start(context.Background(), uiserver.Options{HubSocket: h.Socket(), UI: uiFiles, Fonts: pagesfonts.FS}); err != nil {
-			h.Close()
-			h = nil
-		}
+		web, err = uiserver.Start(context.Background(), server)
 	}
 	if err == nil {
 		panel = web.URL()
@@ -135,7 +158,7 @@ func run(preview, fluid bool, mcp mcpdev.Info) error {
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		go func() {
 			select {
-			case <-h.Done():
+			case <-hubDone:
 				select {
 				case <-finished:
 					return

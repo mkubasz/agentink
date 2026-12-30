@@ -47,7 +47,7 @@ Download and unpack the job artifacts, then run `sha256sum -c SHA256SUMS`
 and `mkdir -p agentink && tar -xzf agentink-linux-amd64.tar.gz -C agentink`.
 Keep all three executables together and run `./agentink/agentink`.
 The archive requires GTK 4 and WebKitGTK 6.0 at runtime. It is not a DEB or
-AppImage. The desktop starts its own private hub; use the standalone Web
+AppImage. The desktop uses a running `agentinkd` or starts its own private hub; use the standalone Web
 quickstart below for agent launching and WebDAV.
 
 ---
@@ -321,7 +321,9 @@ See [data directories and backups](deploy/README.md#data-directories-and-backups
 for the full map of profiles, sockets and backup scope.
 
 - The application runs `agentink` or the AppImage directly, without systemd.
-  Its private hub uses an ephemeral port and persists under
+  It uses the `agentinkd` that is already running for the user, the same one as
+  `agentink-web` ([ADR 0078](docs/adr/0078-the-desktop-application-attaches-to-the-running-hub.md)).
+  Without one, or with `--private`, it starts a private hub that persists under
   `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub/data` (default data root:
   `~/.local/share`). These installations do not migrate the older Tauri profile
   (`com.aispiritlabs.agentink`).
@@ -349,7 +351,8 @@ offline. This option is independent of `just packages`.
 
 Install `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Ubuntu 24.04 or
 Pop!_OS 24.04, alongside Go and a C compiler. Run `just wails-build` and
-launch `./.bin/desktop/agentink` with `agentinkd` next to it. `just wails-preview`
+launch `./.bin/desktop/agentink` with `agentinkd` next to it, or do both with
+`just desktop-run` (`just desktop-run --private` for its own hub). `just wails-preview`
 uses a temporary hub; `just wails-test` runs the separate module's race tests.
 Two opt-in flags (both off by default):
 `--fluidui` (or `WAILS_EXP_FLUIDUI=1`, `just wails-fluidui`) opens an experimental native FluidUI window with the
