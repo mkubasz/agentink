@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -626,5 +627,343 @@ func TestRecordActivity_ConcurrentMultiMissionShardedLocks(t *testing.T) {
 		if err != nil || len(page.Records) != perMission || page.NextAfter != perMission {
 			t.Fatalf("mission %s read = (%+v, %v), want %d records", id, page, err, perMission)
 		}
+	}
+}
+
+func seedActivityFile(t *testing.T, store *activitylog.Store, missionID string, recs []api.MissionActivity, tornSuffix string) {
+	t.Helper()
+
+	p := filepath.Join(store.Root(), missionID, "activity.jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+
+	for _, r := range recs {
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		buf.Write(raw)
+		buf.WriteByte('\n')
+	}
+
+	buf.WriteString(tornSuffix)
+
+	if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func makeActivityRecords(missionID string, count int, custom map[int64]func(*api.MissionActivity)) []api.MissionActivity {
+	base := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	recs := make([]api.MissionActivity, count)
+
+	for i := range count {
+		seq := int64(i + 1)
+		r := api.MissionActivity{
+			Seq:       seq,
+			At:        base.Add(time.Duration(i) * time.Second),
+			MissionID: missionID,
+			Project:   testProject,
+			Agent:     activity.AgentClaude,
+			Kind:      api.ActivityPrompt,
+			Text:      &api.ClippedText{Text: fmt.Sprintf("prompt-%d", seq)},
+		}
+
+		if fn, ok := custom[seq]; ok {
+			fn(&r)
+		}
+
+		recs[i] = r
+	}
+
+	return recs
+}
+
+func getActivityPage(t *testing.T, mux http.Handler, path string) (api.MissionActivityPage, string) {
+	t.Helper()
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET %s: status=%d body=%s", path, w.Code, w.Body.String())
+	}
+
+	var page api.MissionActivityPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatalf("GET %s: unmarshal: %v", path, err)
+	}
+
+	return page, w.Body.String()
+}
+
+func activityPath(id, query string) string {
+	return "/v1/missions/" + id + "/activity" + query
+}
+
+func assertPageWindow(t *testing.T, label string, page api.MissionActivityPage, wantLen int, firstSeq, lastSeq, wantNext int64) {
+	t.Helper()
+
+	if len(page.Records) != wantLen {
+		t.Fatalf("%s: len=%d, want %d", label, len(page.Records), wantLen)
+	}
+
+	if wantLen > 0 && (page.Records[0].Seq != firstSeq || page.Records[wantLen-1].Seq != lastSeq) {
+		t.Fatalf("%s: seq range %d..%d, want %d..%d", label, page.Records[0].Seq, page.Records[wantLen-1].Seq, firstSeq, lastSeq)
+	}
+
+	if page.NextAfter != wantNext {
+		t.Fatalf("%s: next_after=%d, want %d", label, page.NextAfter, wantNext)
+	}
+}
+
+func assertHasMoreBefore(t *testing.T, label string, page api.MissionActivityPage, raw string, want bool) {
+	t.Helper()
+
+	if page.HasMoreBefore == nil || *page.HasMoreBefore != want {
+		t.Fatalf("%s: has_more_before=%v, want %v", label, page.HasMoreBefore, want)
+	}
+
+	if !want && !strings.Contains(raw, `"has_more_before":false`) {
+		t.Fatalf("%s: expected explicit has_more_before=false in JSON, got %s", label, raw)
+	}
+}
+
+func TestGetTailAndBeforePages(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tail on large file with large record and torn line", func(t *testing.T) {
+		t.Parallel()
+		testTailLargeFile(t)
+	})
+
+	t.Run("tail when file fits in window serializes explicit false", func(t *testing.T) {
+		t.Parallel()
+		testTailFitsWindow(t)
+	})
+
+	t.Run("before paging to start and seq 1", func(t *testing.T) {
+		t.Parallel()
+		testBeforePaging(t)
+	})
+
+	t.Run("legacy forward and filtered responses omit has_more_before", func(t *testing.T) {
+		t.Parallel()
+		testLegacyOmitsHasMoreBefore(t)
+	})
+
+	t.Run("invalid and conflicting query parameters return 400", func(t *testing.T) {
+		t.Parallel()
+		testInvalidParams(t)
+	})
+
+	t.Run("known mission without activity file returns empty tail page", func(t *testing.T) {
+		t.Parallel()
+		testEmptyMissionTail(t)
+	})
+
+	t.Run("expedition tail folds state and falls back when tail is state-neutral", func(t *testing.T) {
+		t.Parallel()
+		testExpeditionTailState(t)
+	})
+}
+
+func testTailLargeFile(t *testing.T) {
+	t.Helper()
+
+	store := activitylog.New(t.TempDir())
+	largeText := strings.Repeat("L", 96<<10)
+	recs := makeActivityRecords(mission, 1200, map[int64]func(*api.MissionActivity){
+		1150: func(r *api.MissionActivity) { r.Text = &api.ClippedText{Text: largeText} },
+	})
+	seedActivityFile(t, store, mission, recs, `{"seq":1201,"kind":"prompt`)
+
+	mux := serve(New(store, Options{}))
+	page, raw := getActivityPage(t, mux, activityPath(mission, "?tail=200"))
+
+	assertPageWindow(t, "tail=200", page, 200, 1001, 1200, 1200)
+	assertHasMoreBefore(t, "tail=200", page, raw, true)
+
+	if page.Records[149].Text == nil || page.Records[149].Text.Text != largeText {
+		t.Fatalf("large record at seq 1150 corrupted")
+	}
+
+	clamped, clampedRaw := getActivityPage(t, mux, activityPath(mission, "?tail=9999&kind=all"))
+	assertPageWindow(t, "clamped tail", clamped, MaxLimit, 701, 1200, 1200)
+	assertHasMoreBefore(t, "clamped tail", clamped, clampedRaw, true)
+}
+
+func testTailFitsWindow(t *testing.T) {
+	t.Helper()
+
+	store := activitylog.New(t.TempDir())
+	seedActivityFile(t, store, mission, makeActivityRecords(mission, 50, nil), "")
+	mux := serve(New(store, Options{}))
+
+	page, raw := getActivityPage(t, mux, activityPath(mission, "?tail=200"))
+	assertPageWindow(t, "small tail", page, 50, 1, 50, 50)
+	assertHasMoreBefore(t, "small tail", page, raw, false)
+}
+
+func testBeforePaging(t *testing.T) {
+	t.Helper()
+
+	store := activitylog.New(t.TempDir())
+	seedActivityFile(t, store, mission, makeActivityRecords(mission, 500, nil), "")
+	mux := serve(New(store, Options{}))
+
+	mid, midRaw := getActivityPage(t, mux, activityPath(mission, "?before=401&limit=200"))
+	assertPageWindow(t, "before middle", mid, 200, 201, 400, 400)
+	assertHasMoreBefore(t, "before middle", mid, midRaw, true)
+
+	start, rawStart := getActivityPage(t, mux, activityPath(mission, "?before=201&limit=200"))
+	assertPageWindow(t, "before start", start, 200, 1, 200, 200)
+	assertHasMoreBefore(t, "before start", start, rawStart, false)
+
+	empty, rawEmpty := getActivityPage(t, mux, activityPath(mission, "?before=1&limit=200"))
+	assertPageWindow(t, "before=1", empty, 0, 0, 0, 0)
+	assertHasMoreBefore(t, "before=1", empty, rawEmpty, false)
+
+	if !strings.Contains(rawEmpty, `"records":[]`) {
+		t.Fatalf("before=1 JSON = %s", rawEmpty)
+	}
+}
+
+func testLegacyOmitsHasMoreBefore(t *testing.T) {
+	t.Helper()
+
+	store := activitylog.New(t.TempDir())
+	seedActivityFile(t, store, mission, makeActivityRecords(mission, 500, nil), "")
+	mux := serve(New(store, Options{}))
+
+	page, raw := getActivityPage(t, mux, activityPath(mission, "?after=0&limit=200"))
+	assertPageWindow(t, "legacy page", page, 200, 1, 200, 200)
+
+	if page.HasMoreBefore != nil || strings.Contains(raw, "has_more_before") {
+		t.Fatalf("legacy response must omit has_more_before, got %s", raw)
+	}
+
+	filtered, rawFiltered := getActivityPage(t, mux, activityPath(mission, "?q=prompt-1"))
+	if !filtered.Filtered || filtered.HasMoreBefore != nil || strings.Contains(rawFiltered, "has_more_before") {
+		t.Fatalf("filtered response must omit has_more_before, got %s", rawFiltered)
+	}
+}
+
+func testInvalidParams(t *testing.T) {
+	t.Helper()
+
+	store := activitylog.New(t.TempDir())
+	seedActivityFile(t, store, mission, makeActivityRecords(mission, 10, nil), "")
+	mux := serve(New(store, Options{}))
+
+	badQueries := []string{
+		"?tail=0",
+		"?tail=-5",
+		"?tail=abc",
+		"?before=0",
+		"?before=-3",
+		"?before=abc",
+		"?tail=10&after=0",
+		"?tail=10&before=5",
+		"?after=0&before=5",
+		"?after=1&before=5",
+		"?tail=10&q=foo",
+		"?before=10&q=foo",
+		"?tail=10&kind=tools",
+		"?before=10&kind=chat",
+	}
+
+	for _, q := range badQueries {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, activityPath(mission, q), nil))
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("GET %s: status=%d, want 400 (body=%s)", q, w.Code, w.Body.String())
+		}
+	}
+}
+
+func testEmptyMissionTail(t *testing.T) {
+	t.Helper()
+
+	m := agentmission.NewMissions()
+	queued(t, m)
+	mux := serve(New(activitylog.New(t.TempDir()), Options{Missions: m}))
+
+	page, raw := getActivityPage(t, mux, activityPath(mission, "?tail=200"))
+	assertPageWindow(t, "empty mission tail", page, 0, 0, 0, 0)
+	assertHasMoreBefore(t, "empty mission tail", page, raw, false)
+
+	if !strings.Contains(raw, `"records":[]`) {
+		t.Fatalf("empty mission tail JSON = %s", raw)
+	}
+}
+
+func testExpeditionTailState(t *testing.T) {
+	t.Helper()
+
+	store := activitylog.New(t.TempDir())
+	base := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+
+	recs := makeActivityRecords(mission, 300, map[int64]func(*api.MissionActivity){
+		300: func(r *api.MissionActivity) { r.Kind = api.ActivityTurnEnd },
+	})
+	seedActivityFile(t, store, mission, recs, "")
+
+	ended := false
+	endAt := base.Add(time.Hour)
+	mux := serve(New(store, Options{
+		Missions: agentmission.NewMissions(),
+		Ended:    func(string) (time.Time, bool) { return endAt, ended },
+	}))
+
+	tailPage, tailRaw := getActivityPage(t, mux, activityPath(mission, "?tail=50"))
+	assertPageWindow(t, "expedition tail", tailPage, 50, 251, 300, 300)
+	assertHasMoreBefore(t, "expedition tail", tailPage, tailRaw, true)
+
+	if tailPage.State != activity.ActivityAwaitingPrompt || tailPage.Since == nil || !tailPage.Since.Equal(recs[299].At) {
+		t.Fatalf("expedition tail state = (%q, %v), want awaiting_prompt at %v", tailPage.State, tailPage.Since, recs[299].At)
+	}
+
+	beforePage, beforeRaw := getActivityPage(t, mux, activityPath(mission, "?before=100&limit=50"))
+	assertPageWindow(t, "expedition before", beforePage, 50, 50, 99, 99)
+	assertHasMoreBefore(t, "expedition before", beforePage, beforeRaw, true)
+
+	if beforePage.State != activity.ActivityAwaitingPrompt {
+		t.Fatalf("expedition before state = %q, want awaiting_prompt from latest tail", beforePage.State)
+	}
+
+	ended = true
+
+	endedPage, _ := getActivityPage(t, mux, activityPath(mission, "?tail=50"))
+	if endedPage.State != activity.ActivityEnded || endedPage.Since == nil || !endedPage.Since.Equal(endAt) {
+		t.Fatalf("ended expedition tail state = (%q, %v), want ended at %v", endedPage.State, endedPage.Since, endAt)
+	}
+
+	testExpeditionNeutralTailFallback(t, store)
+}
+
+func testExpeditionNeutralTailFallback(t *testing.T, store *activitylog.Store) {
+	t.Helper()
+
+	const neutralID = "01M9Y214G4DYDY9KYJTMN4E51E"
+
+	neutralRecs := makeActivityRecords(neutralID, 260, nil)
+	for i := 1; i < len(neutralRecs); i++ {
+		neutralRecs[i].Kind = api.ActivityNotification
+	}
+
+	seedActivityFile(t, store, neutralID, neutralRecs, "")
+
+	neutralMux := serve(New(store, Options{Missions: agentmission.NewMissions()}))
+	neutralPage, neutralRaw := getActivityPage(t, neutralMux, activityPath(neutralID, "?tail=50"))
+	assertHasMoreBefore(t, "state-neutral tail fallback", neutralPage, neutralRaw, true)
+
+	if neutralPage.State != activity.ActivityWorking {
+		t.Fatalf("state-neutral tail fallback state = %q, want working", neutralPage.State)
 	}
 }

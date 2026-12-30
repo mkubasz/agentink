@@ -82,6 +82,7 @@ export function createPixiVillageStage() {
   let app = null;
   let initPromise = null;
   let destroyed = false;
+  let paused = false;
   let sceneRoot = null;
   let terrainLayer = null;
   let buildOverlayLayer = null;
@@ -89,7 +90,16 @@ export function createPixiVillageStage() {
   let particleLayer = null;
   let particles = [];
   let activeTheme = 'forest';
+  let activeDark = null;
+  let lastRenderSignature = '';
   let lastRenderToken = 0;
+
+  function setPaused(nextPaused) {
+    paused = Boolean(nextPaused);
+    if (!app?.ticker) return;
+    if (paused) app.ticker.stop();
+    else app.ticker.start();
+  }
 
   async function ensureInit() {
     if (destroyed) return null;
@@ -152,6 +162,9 @@ export function createPixiVillageStage() {
         });
 
         app = instance;
+        if (paused) {
+          instance.ticker.stop();
+        }
         return app;
       } catch {
         return null;
@@ -163,7 +176,9 @@ export function createPixiVillageStage() {
 
   function rebuildParticles(theme, isDark) {
     if (!particleLayer) return;
-    particleLayer.removeChildren();
+    for (const child of particleLayer.removeChildren()) {
+      child.destroy();
+    }
     particles = [];
     if (prefersReducedMotion()) return;
 
@@ -195,9 +210,33 @@ export function createPixiVillageStage() {
   }
 
   function clearLayers() {
-    terrainLayer?.removeChildren();
-    buildOverlayLayer?.removeChildren();
-    propLayer?.removeChildren();
+    for (const layer of [terrainLayer, buildOverlayLayer, propLayer]) {
+      if (!layer) continue;
+      for (const child of layer.removeChildren()) {
+        child.destroy();
+      }
+    }
+  }
+
+  function computeRenderSignature(effectiveLayout, opts) {
+    const roadsKey = (effectiveLayout.roads || []).join(';');
+    const buildingsKey = (effectiveLayout.buildings || [])
+      .map((b) => `${b.id}:${b.type}:${b.gx},${b.gy}`)
+      .join(';');
+    const tilesKey = (effectiveLayout.tiles || [])
+      .map((t) => `${t.gx},${t.gy}:${t.kind}:${t.elevation || 0}:${t.prop || ''}`)
+      .join(';');
+    return [
+      effectiveLayout.gridSize,
+      effectiveLayout.theme,
+      opts.isDark ? 'dark' : 'light',
+      opts.buildMode ? '1' : '0',
+      opts.buildTool || 'place',
+      opts.movingBuildingId || '',
+      roadsKey,
+      buildingsKey,
+      tilesKey,
+    ].join('|');
   }
 
   function chooseDirectionFlip(kind, gx, gy, tileMap, connectedSet) {
@@ -241,6 +280,7 @@ export function createPixiVillageStage() {
     const size = resolveGridSize(layout);
     const theme = normalizeTheme(layout?.theme);
     const pack = packFor(theme);
+    if (!pack) return false;
     const isDark = Boolean(options.isDark);
 
     // Mount persistent Pixi canvas into hostContainer if not already attached
@@ -260,6 +300,20 @@ export function createPixiVillageStage() {
         ? layout.tiles
         : synthesizeFallbackTerrain(layout, layout?.seed || 'village');
     const effectiveLayout = { ...layout, gridSize: size, theme, tiles: effectiveTiles };
+    const buildMode = Boolean(options.buildMode);
+    const buildTool = options.buildTool || 'place';
+    const movingId = options.movingBuildingId || '';
+
+    const signature = computeRenderSignature(effectiveLayout, {
+      isDark,
+      buildMode,
+      buildTool,
+      movingBuildingId: movingId,
+    });
+    if (signature === lastRenderSignature) {
+      return true;
+    }
+
     const tileMap = indexTerrainTiles(effectiveLayout);
 
     const roadSet = new Set(effectiveLayout.roads || []);
@@ -284,9 +338,6 @@ export function createPixiVillageStage() {
     terrainLayer.tint = tint;
     propLayer.tint = tint;
 
-    const buildMode = Boolean(options.buildMode);
-    const buildTool = options.buildTool || 'place';
-    const movingId = options.movingBuildingId || '';
     const showBuildRuleHints = buildMode && (buildTool === 'place' || (buildTool === 'move' && Boolean(movingId)));
     const overlayGfx = showBuildRuleHints ? new Graphics() : null;
 
@@ -372,16 +423,20 @@ export function createPixiVillageStage() {
       buildOverlayLayer.addChild(overlayGfx);
     }
 
-    if (activeTheme !== theme || particles.length === 0) {
+    if (activeTheme !== theme || activeDark !== isDark || particles.length === 0) {
       activeTheme = theme;
+      activeDark = isDark;
       rebuildParticles(theme, isDark);
     }
 
+    lastRenderSignature = signature;
     return true;
   }
 
   function dispose() {
     destroyed = true;
+    lastRenderSignature = '';
+    activeDark = null;
     particles = [];
     if (app) {
       try {
@@ -402,6 +457,7 @@ export function createPixiVillageStage() {
   return {
     render,
     dispose,
+    setPaused,
     getCanvas: () => app?.canvas || null,
   };
 }

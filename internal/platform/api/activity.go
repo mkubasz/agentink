@@ -65,11 +65,12 @@ type OriginSeq struct {
 
 // MissionActivityPage is GET /v1/missions/{id}/activity.
 type MissionActivityPage struct {
-	Records      []MissionActivity `json:"records"`
-	State        string            `json:"state,omitempty"`
-	Since        *time.Time        `json:"since,omitempty"`
-	NextAfter    int64             `json:"next_after"`
-	TotalRecords int               `json:"total_records,omitempty"`
-	TotalMatched int               `json:"total_matched,omitempty"`
-	Filtered     bool              `json:"filtered,omitempty"`
+	Records       []MissionActivity `json:"records"`
+	State         string            `json:"state,omitempty"`
+	Since         *time.Time        `json:"since,omitempty"`
+	NextAfter     int64             `json:"next_after"`
+	HasMoreBefore *bool             `json:"has_more_before,omitempty"`
+	TotalRecords  int               `json:"total_records,omitempty"`
+	TotalMatched  int               `json:"total_matched,omitempty"`
+	Filtered      bool              `json:"filtered,omitempty"`
 }

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -406,13 +407,60 @@ func (h *Handler) stateOf(id string) (activity.State, error) {
 
 	st := activity.FoldActivityState(all)
 
+	return h.applyEnded(id, st), nil
+}
+
+func (h *Handler) applyEnded(id string, st activity.State) activity.State {
 	if h.ended != nil {
 		if at, ok := h.ended(id); ok {
-			st = activity.EndedAt(st, at)
+			return activity.EndedAt(st, at)
 		}
 	}
 
-	return st, nil
+	return st
+}
+
+// stateForWindow computes the timeline state for win. Reverse-paged reads on
+// non-mission runs (such as Scout expeditions) fold from tail records without
+// scanning the entire file unless the tail contains no state-changing records.
+func (h *Handler) stateForWindow(id string, win activityWindow) (activity.State, error) {
+	if win.hasMoreBefore == nil {
+		return h.stateOf(id)
+	}
+
+	if h.missions != nil {
+		if view, ok := h.missions.Get(id); ok {
+			return agentmission.ActivityStateOf(view), nil
+		}
+	}
+
+	recs := win.recs
+	hasMore := *win.hasMoreBefore
+
+	if !win.fromTail {
+		var err error
+
+		recs, hasMore, err = h.store.ReadTail(id, DefaultLimit)
+		if err != nil {
+			return activity.State{}, fmt.Errorf("recordactivity: %w", err)
+		}
+	}
+
+	return h.foldTailState(id, recs, hasMore)
+}
+
+func (h *Handler) foldTailState(id string, recs []api.MissionActivity, hasMore bool) (activity.State, error) {
+	st := activity.FoldActivityState(recs)
+	if st.State == "" && hasMore {
+		all, err := h.store.All(id)
+		if err != nil {
+			return activity.State{}, fmt.Errorf("recordactivity: %w", err)
+		}
+
+		st = activity.FoldActivityState(all)
+	}
+
+	return h.applyEnded(id, st), nil
 }
 
 // HandleRead returns one page of the timeline, optionally filtered by
@@ -427,16 +475,21 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 
 	queryText := strings.TrimSpace(q.Query)
 	kindFilter := strings.TrimSpace(strings.ToLower(q.Kind))
-	filtered := queryText != "" || (kindFilter != "" && kindFilter != "all")
+	filtered := isFilteredRead(queryText, kindFilter)
 
 	var (
 		win activityWindow
 		err error
 	)
 
-	if filtered {
+	switch {
+	case q.Tail > 0:
+		win, err = h.readTail(q.ID, min(q.Tail, MaxLimit))
+	case q.Before > 0:
+		win, err = h.readBefore(q.ID, q.Before, limit)
+	case filtered:
 		win, err = h.readFiltered(q, limit, queryText, kindFilter)
-	} else {
+	default:
 		win, err = h.readUnfiltered(q, limit)
 	}
 
@@ -444,18 +497,19 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 		return api.MissionActivityPage{}, err
 	}
 
-	st, err := h.stateOf(q.ID)
+	st, err := h.stateForWindow(q.ID, win)
 	if err != nil {
 		return api.MissionActivityPage{}, err
 	}
 
 	page := api.MissionActivityPage{
-		Records:      win.recs,
-		NextAfter:    win.next,
-		State:        st.State,
-		TotalRecords: win.totalRecords,
-		TotalMatched: win.totalMatched,
-		Filtered:     filtered,
+		Records:       win.recs,
+		NextAfter:     win.next,
+		HasMoreBefore: win.hasMoreBefore,
+		State:         st.State,
+		TotalRecords:  win.totalRecords,
+		TotalMatched:  win.totalMatched,
+		Filtered:      filtered,
 	}
 	if !st.Since.IsZero() {
 		since := st.Since
@@ -465,12 +519,60 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 	return page, nil
 }
 
-// activityWindow is one page of records with the counts a filtered read reports.
+// activityWindow is one page of records with optional reverse-paging metadata
+// and the counts a filtered read reports.
 type activityWindow struct {
-	recs         []api.MissionActivity
-	next         int64
-	totalRecords int
-	totalMatched int
+	recs          []api.MissionActivity
+	next          int64
+	hasMoreBefore *bool
+	fromTail      bool
+	totalRecords  int
+	totalMatched  int
+}
+
+func (h *Handler) readTail(id string, limit int) (activityWindow, error) {
+	recs, hasMore, err := h.store.ReadTail(id, limit)
+	if errors.Is(err, activitylog.ErrNotFound) && h.isMission(id) {
+		recs, hasMore, err = []api.MissionActivity{}, false, nil
+	}
+
+	if err != nil {
+		return activityWindow{}, fmt.Errorf("recordactivity: %w", err)
+	}
+
+	var next int64
+	if len(recs) > 0 {
+		next = recs[len(recs)-1].Seq
+	}
+
+	return activityWindow{
+		recs:          recs,
+		next:          next,
+		hasMoreBefore: &hasMore,
+		fromTail:      true,
+	}, nil
+}
+
+func (h *Handler) readBefore(id string, before int64, limit int) (activityWindow, error) {
+	recs, hasMore, err := h.store.ReadBefore(id, before, limit)
+	if errors.Is(err, activitylog.ErrNotFound) && h.isMission(id) {
+		recs, hasMore, err = []api.MissionActivity{}, false, nil
+	}
+
+	if err != nil {
+		return activityWindow{}, fmt.Errorf("recordactivity: %w", err)
+	}
+
+	var next int64
+	if len(recs) > 0 {
+		next = recs[len(recs)-1].Seq
+	}
+
+	return activityWindow{
+		recs:          recs,
+		next:          next,
+		hasMoreBefore: &hasMore,
+	}, nil
 }
 
 // readFiltered scans the whole timeline for records after q.After matching the
@@ -585,24 +687,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusAccepted, struct{}{})
 }
 
-// ServeRead is GET /v1/missions/{id}/activity?after=&limit=&q=&kind=.
+// ServeRead is GET /v1/missions/{id}/activity?after=&tail=&before=&limit=&q=&kind=.
 func (h *Handler) ServeRead(w http.ResponseWriter, r *http.Request) {
-	after, err1 := parseInt(r.URL.Query().Get("after"))
-	limit, err2 := parseInt(r.URL.Query().Get("limit"))
-
-	if err := errors.Join(err1, err2); err != nil || after < 0 || limit < 0 {
-		httpapi.WriteError(w, http.StatusBadRequest, errors.New("recordactivity: after and limit are non-negative integers"))
+	readReq, err := parseReadQuery(r)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
 
 		return
 	}
 
-	page, err := h.HandleRead(r.Context(), Read{
-		ID:    r.PathValue("id"),
-		After: after,
-		Limit: int(limit),
-		Query: r.URL.Query().Get("q"),
-		Kind:  r.URL.Query().Get("kind"),
-	})
+	page, err := h.HandleRead(r.Context(), readReq)
 	if err != nil {
 		httpapi.WriteError(w, statusOf(err), err)
 
@@ -610,6 +704,74 @@ func (h *Handler) ServeRead(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, page)
+}
+
+func parseReadQuery(r *http.Request) (Read, error) {
+	qv := r.URL.Query()
+
+	after, errAfter := parseInt(qv.Get("after"))
+	limit, errLimit := parseInt(qv.Get("limit"))
+
+	if err := errors.Join(errAfter, errLimit); err != nil || after < 0 || limit < 0 {
+		return Read{}, errors.New("recordactivity: after and limit are non-negative integers")
+	}
+
+	tail, hasTail, errTail := parsePositiveInt(qv, "tail")
+	before, hasBefore, errBefore := parsePositiveInt(qv, "before")
+
+	if err := errors.Join(errTail, errBefore); err != nil {
+		return Read{}, err
+	}
+
+	hasAfter := qv.Get("after") != ""
+	queryText := qv.Get("q")
+	kindFilter := qv.Get("kind")
+
+	if err := validateReadMode(hasAfter, hasTail, hasBefore, queryText, kindFilter); err != nil {
+		return Read{}, err
+	}
+
+	return Read{
+		ID:     r.PathValue("id"),
+		After:  after,
+		Tail:   int(min(tail, MaxLimit)),
+		Before: before,
+		Limit:  int(min(limit, MaxLimit)),
+		Query:  queryText,
+		Kind:   kindFilter,
+	}, nil
+}
+
+func parsePositiveInt(qv url.Values, key string) (int64, bool, error) {
+	if !qv.Has(key) {
+		return 0, false, nil
+	}
+
+	n, err := strconv.ParseInt(qv.Get(key), 10, 64)
+	if err != nil || n <= 0 {
+		return 0, true, fmt.Errorf("recordactivity: %s must be a positive integer", key)
+	}
+
+	return n, true, nil
+}
+
+func isFilteredRead(queryText, kindFilter string) bool {
+	q := strings.TrimSpace(queryText)
+	k := strings.TrimSpace(strings.ToLower(kindFilter))
+
+	return q != "" || (k != "" && k != "all")
+}
+
+func validateReadMode(hasAfter, hasTail, hasBefore bool, queryText, kindFilter string) error {
+	if (hasTail && hasAfter) || (hasTail && hasBefore) || (hasAfter && hasBefore) {
+		return errors.New("recordactivity: after, tail, and before are mutually exclusive")
+	}
+
+	if (hasTail || hasBefore) && isFilteredRead(queryText, kindFilter) {
+		return errors.New("recordactivity: tail and before cannot be combined with q or kind filters")
+	}
+
+	return nil
 }
 
 // masked repeats the adapter's pattern masking: an old or foreign adapter

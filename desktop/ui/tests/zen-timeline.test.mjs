@@ -79,6 +79,31 @@ function createNode(tag = 'div') {
       }
       this.childNodes = this.children;
     },
+    prepend(...nodes) {
+      const inserted = [];
+      for (const n of nodes) {
+        if (n === null || n === undefined || n === false) continue;
+        const child = typeof n === 'string' ? { nodeType: 3, textContent: n, parentNode: this } : n;
+        child.parentNode = this;
+        inserted.push(child);
+      }
+      this.children.unshift(...inserted);
+      this.childNodes = this.children;
+    },
+    insertBefore(newNode, refNode) {
+      if (!newNode) return newNode;
+      const child = typeof newNode === 'string' ? { nodeType: 3, textContent: newNode, parentNode: this } : newNode;
+      child.parentNode = this;
+      if (!refNode) {
+        this.children.push(child);
+      } else {
+        const idx = this.children.indexOf(refNode);
+        if (idx >= 0) this.children.splice(idx, 0, child);
+        else this.children.push(child);
+      }
+      this.childNodes = this.children;
+      return child;
+    },
     replaceChildren(...nodes) {
       for (const c of this.children) c.parentNode = null;
       this.children = [];
@@ -464,5 +489,306 @@ test('omitting new options preserves backward-compatible flat rendering for Miss
   assert.equal(listEl.children.length, 2);
   assert.equal(listEl.children.every((c) => c.tagName === 'LI'), true);
   assert.equal(listEl.querySelector('.timeline-tool-group'), null);
+  view.detach();
+});
+
+test('initial load requests ?tail=200, shows Load older, prepends ?before= preserving scroll offset and hubGap chronology', async (t) => {
+  installTestEnv(t, 'en');
+  const requestedUrls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requestedUrls.push(String(url));
+    const qs = new URLSearchParams(String(url).split('?')[1] || '');
+    if (qs.has('tail')) {
+      return Response.json({
+        state: 'working',
+        next_after: 202,
+        has_more_before: true,
+        records: [
+          { seq: 201, kind: 'hub_started', at: '2026-12-21T12:05:00Z' },
+          { seq: 202, kind: 'assistant_message', at: '2026-12-21T12:05:10Z', text: { text: 'Latest reply' } },
+        ],
+      });
+    }
+    if (qs.get('before') === '201') {
+      return Response.json({
+        state: 'working',
+        next_after: 200,
+        has_more_before: false,
+        records: [
+          { seq: 199, kind: 'prompt', at: '2026-12-21T11:59:00Z', text: { text: 'Start task' } },
+          { seq: 200, kind: 'hub_stopped', at: '2026-12-21T12:00:00Z' },
+        ],
+      });
+    }
+    return Response.json({ state: 'working', next_after: 202, records: [] });
+  });
+
+  const listEl = createNode('ul');
+  listEl.clientHeight = 300;
+  Object.defineProperty(listEl, 'scrollHeight', {
+    get() {
+      return listEl.children.length * 40;
+    },
+  });
+
+  const view = createTimelineView({ el, showBanner: () => {}, listEl });
+  view.attach('mis-tail', { live: true });
+  await flushMicrotasks();
+
+  assert.equal(requestedUrls.length, 1);
+  assert.match(requestedUrls[0], /\?tail=200$/, 'initial unfiltered load must request ?tail=200');
+  const loadBtn = listEl.querySelector('button.timeline-load-older');
+  assert.ok(loadBtn, 'must render top Load older button when has_more_before is true');
+
+  // Before loading older records, seq 201 has no preceding record so no hubGap text yet.
+  const initialRow201 = listEl.querySelectorAll('li').find((li) => li.dataset.seq === '201');
+  assert.ok(initialRow201);
+  assert.equal(initialRow201.querySelector('.timeline-gap'), null);
+
+  // User scrolls near the top and clicks Load older.
+  listEl.scrollTop = 10;
+  const prevScrollHeight = listEl.scrollHeight;
+  loadBtn.dispatchEvent('click');
+  await flushMicrotasks();
+
+  assert.equal(requestedUrls.length, 2);
+  assert.match(requestedUrls[1], /\?before=201&limit=200$/, 'Load older must fetch ?before=<oldestSeq>&limit=200');
+  assert.equal(listEl.querySelector('button.timeline-load-older'), null, 'Load older button must disappear when has_more_before becomes false');
+  assert.deepEqual(view.getRecords().map((r) => r.seq), [199, 200, 201, 202]);
+
+  // Scroll position must shift by the added height so viewport stays anchored.
+  assert.equal(listEl.scrollTop, 10 + (listEl.scrollHeight - prevScrollHeight));
+
+  // Boundary row seq 201 must now show chronological hubGap against prepended seq 200 (5 min).
+  const updatedRow201 = listEl.querySelectorAll('li').find((li) => li.dataset.seq === '201');
+  assert.ok(updatedRow201);
+  const gapNode = updatedRow201.querySelector('.timeline-gap');
+  assert.ok(gapNode, 'boundary hub_started row must render hubGap after prepending hub_stopped');
+  assert.match(textOf(gapNode), /Hub was down for 5 min/);
+
+  // detach() must clear listEl children completely.
+  view.detach();
+  assert.equal(listEl.children.length, 0, 'detach() must empty listEl DOM');
+});
+
+test('Load older merges contiguous tool records across prepend boundary into existing leading tool group without resetting details.open', async (t) => {
+  installTestEnv(t, 'en');
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const qs = new URLSearchParams(String(url).split('?')[1] || '');
+    if (qs.has('tail')) {
+      return Response.json({
+        state: 'working',
+        next_after: 202,
+        has_more_before: true,
+        records: [
+          { seq: 201, kind: 'tool_start', tool: 'run_command', at: '2026-12-21T12:00:04Z' },
+          { seq: 202, kind: 'tool_end', tool: 'run_command', at: '2026-12-21T12:00:05Z' },
+        ],
+      });
+    }
+    if (qs.get('before') === '201') {
+      return Response.json({
+        state: 'working',
+        next_after: 200,
+        has_more_before: false,
+        records: [
+          { seq: 198, kind: 'prompt', at: '2026-12-21T12:00:00Z', text: { text: 'Investigate' } },
+          { seq: 199, kind: 'tool_start', tool: 'read_file', at: '2026-12-21T12:00:01Z' },
+          { seq: 200, kind: 'tool_end', tool: 'read_file', at: '2026-12-21T12:00:02Z' },
+        ],
+      });
+    }
+    return Response.json({ state: 'working', next_after: 202, records: [] });
+  });
+
+  const listEl = createNode('ul');
+  const view = createTimelineView({ el, showBanner: () => {}, listEl, groupTools: true });
+  view.attach('mis-zen-prepend', { live: true });
+  await flushMicrotasks();
+
+  const details = listEl.querySelector('details.timeline-tool-group');
+  assert.ok(details, 'tail tool records must render inside leading details.timeline-tool-group');
+  details.open = true;
+
+  const loadBtn = listEl.querySelector('button.timeline-load-older');
+  assert.ok(loadBtn);
+  loadBtn.dispatchEvent('click');
+  await flushMicrotasks();
+
+  // Leading prompt <li> followed by the SAME <details class="timeline-tool-group"> with merged tools.
+  assert.equal(listEl.children.length, 2);
+  assert.equal(listEl.children[0].tagName, 'LI');
+  assert.equal(listEl.children[0].dataset.seq, '198');
+  assert.equal(listEl.children[1], details, 'must reuse leading details.timeline-tool-group DOM node');
+  assert.equal(details.open, true, 'expanded details.open must be preserved across prepend merge');
+  const innerList = details.querySelector('.timeline-tool-group-list');
+  assert.deepEqual(innerList.children.map((c) => c.dataset.seq), ['199', '200', '201', '202']);
+  assert.match(textOf(details.querySelector('summary')), /2 tools/);
+  view.detach();
+});
+
+test('detach and re-attach discard stale in-flight activity responses via generation token', async (t) => {
+  installTestEnv(t, 'en');
+  let resolveSlow;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (String(url).includes('/mis-slow/')) {
+      return new Promise((resolve) => {
+        resolveSlow = () => resolve(Response.json({
+          state: 'working',
+          next_after: 1,
+          has_more_before: false,
+          records: [{ seq: 1, kind: 'assistant_message', at: '2026-12-21T12:00:00Z', text: { text: 'Stale' } }],
+        }));
+      });
+    }
+    return Response.json({
+      state: 'working',
+      next_after: 10,
+      has_more_before: false,
+      records: [{ seq: 10, kind: 'assistant_message', at: '2026-12-21T12:01:00Z', text: { text: 'Fresh' } }],
+    });
+  });
+
+  const listEl = createNode('ul');
+  const view = createTimelineView({ el, showBanner: () => {}, listEl });
+
+  view.attach('mis-slow', { live: false });
+  view.detach();
+  assert.equal(listEl.children.length, 0);
+
+  view.attach('mis-fast', { live: false });
+  await flushMicrotasks();
+  assert.equal(listEl.children.length, 1);
+  assert.equal(listEl.children[0].dataset.seq, '10');
+
+  // Stale response resolves late -> must be ignored.
+  resolveSlow();
+  await flushMicrotasks();
+  assert.equal(listEl.children.length, 1);
+  assert.deepEqual(view.getRecords().map((r) => r.seq), [10]);
+  view.detach();
+});
+
+test('older hub fallback drains forward past DefaultLimit=200 when has_more_before is absent', async (t) => {
+  installTestEnv(t, 'en');
+  const requestedUrls = [];
+  const first200 = Array.from({ length: 200 }, (_, i) => ({
+    seq: i + 1,
+    kind: 'assistant_message',
+    at: '2026-12-21T12:00:00Z',
+    text: { text: `old-hub ${i + 1}` },
+  }));
+  const next60 = Array.from({ length: 60 }, (_, i) => ({
+    seq: 201 + i,
+    kind: 'assistant_message',
+    at: '2026-12-21T12:01:00Z',
+    text: { text: `old-hub ${201 + i}` },
+  }));
+
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const u = String(url);
+    requestedUrls.push(u);
+    const qs = new URLSearchParams(u.split('?')[1] || '');
+    const after = Number(qs.get('after') || 0);
+    // Older agentinkd ignores ?tail=200, omits has_more_before, and returns DefaultLimit=200 records.
+    if (after === 0) return Response.json({ state: 'working', next_after: 200, records: first200 });
+    if (after === 200) return Response.json({ state: 'working', next_after: 260, records: next60 });
+    return Response.json({ state: 'working', next_after: after, records: [] });
+  });
+
+  const listEl = createNode('ul');
+  const view = createTimelineView({ el, showBanner: () => {}, listEl });
+  view.attach('mis-old-hub', { live: false });
+  await flushMicrotasks();
+
+  assert.equal(requestedUrls.length, 2);
+  assert.match(requestedUrls[0], /\?tail=200$/);
+  assert.match(requestedUrls[1], /\?after=200&limit=500$/);
+  assert.equal(listEl.children.length, 260);
+  assert.equal(view.getRecords().length, 260);
+  assert.equal(listEl.querySelector('button.timeline-load-older'), null, 'older hub fallback must not show Load older button');
+  view.detach();
+});
+
+test('concurrent SSE loadMore() preserves scrollTop offset established by loadOlder()', async (t) => {
+  const { streams } = installTestEnv(t, 'en');
+  let resolveLive;
+  let resolveOlder;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const u = String(url);
+    const qs = new URLSearchParams(u.split('?')[1] || '');
+    if (qs.has('tail')) {
+      return Response.json({
+        state: 'working',
+        next_after: 210,
+        has_more_before: true,
+        records: Array.from({ length: 10 }, (_, i) => ({
+          seq: 201 + i,
+          kind: 'assistant_message',
+          at: '2026-12-21T12:00:00Z',
+          text: { text: `tail ${201 + i}` },
+        })),
+      });
+    }
+    if (qs.get('before') === '201') {
+      return new Promise((resolve) => {
+        resolveOlder = () => resolve(Response.json({
+          state: 'working',
+          next_after: 200,
+          has_more_before: false,
+          records: Array.from({ length: 5 }, (_, i) => ({
+            seq: 196 + i,
+            kind: 'assistant_message',
+            at: '2026-12-21T11:55:00Z',
+            text: { text: `older ${196 + i}` },
+          })),
+        }));
+      });
+    }
+    if (qs.get('after') === '210') {
+      return new Promise((resolve) => {
+        resolveLive = () => resolve(Response.json({
+          state: 'working',
+          next_after: 211,
+          records: [
+            { seq: 211, kind: 'assistant_message', at: '2026-12-21T12:01:00Z', text: { text: 'live 211' } },
+          ],
+        }));
+      });
+    }
+    return Response.json({ state: 'working', next_after: 211, records: [] });
+  });
+
+  const listEl = createNode('ul');
+  listEl.clientHeight = 100;
+  Object.defineProperty(listEl, 'scrollHeight', {
+    get() {
+      return listEl.children.length * 40;
+    },
+  });
+
+  const view = createTimelineView({ el, showBanner: () => {}, listEl });
+  view.attach('mis-concurrent', { live: true });
+  await flushMicrotasks();
+
+  // User scrolls near top so stick=false, then SSE loadMore() starts while user clicks Load older.
+  listEl.scrollTop = 10;
+  const loadBtn = listEl.querySelector('button.timeline-load-older');
+  assert.ok(loadBtn);
+
+  streams[0].emit('activity');
+  loadBtn.dispatchEvent('click');
+
+  // loadOlder resolves first and shifts scrollTop to anchor the viewport.
+  resolveOlder();
+  await flushMicrotasks();
+  const scrollAfterOlder = listEl.scrollTop;
+  assert.ok(scrollAfterOlder > 10, `expected loadOlder to advance scrollTop past 10, got ${scrollAfterOlder}`);
+
+  // Live SSE loadMore resolves afterward -> must NOT overwrite scrollAfterOlder back to 10.
+  resolveLive();
+  await flushMicrotasks();
+  assert.equal(listEl.scrollTop, scrollAfterOlder, 'concurrent loadMore() must preserve scrollTop shifted by loadOlder()');
+  assert.deepEqual(view.getRecords().at(-1).seq, 211);
   view.detach();
 });

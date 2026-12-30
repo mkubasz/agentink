@@ -36,6 +36,7 @@ const STATE_LABELS = {
 };
 
 const PAGE = 500;
+const TAIL_PAGE = 200;
 const CHAT_INLINE_LIMIT = 12000;
 const DEFAULT_INLINE_LIMIT = 600;
 const SCROLL_BOTTOM_THRESHOLD_PX = 24;
@@ -196,9 +197,13 @@ export function createTimelineView({
   const tl = {
     id: '',
     after: 0,
-    prev: null,
+    oldestSeq: 0,
+    hasMoreBefore: false,
+    initialized: false,
+    gen: 0,
     stream: null,
     loading: false,
+    loadingOlder: false,
     again: false,
     open: false,
     live: true,
@@ -210,6 +215,51 @@ export function createTimelineView({
     unreadCount: 0,
   };
   const groupRecordsMap = new WeakMap();
+  let loadOlderRow = null;
+  let loadOlderBtn = null;
+
+  function loadOlderLabel(busy) {
+    const pl = typeof document !== 'undefined' && document.documentElement?.lang === 'pl';
+    if (busy) return pl ? 'Wczytywanie starszych…' : 'Loading older…';
+    return pl ? 'Wczytaj starsze' : 'Load older';
+  }
+
+  function syncLoadOlderButton() {
+    if (!listEl) return;
+    if (!tl.open || !tl.hasMoreBefore || isFiltered()) {
+      if (loadOlderRow) {
+        loadOlderRow.remove();
+        loadOlderRow = null;
+        loadOlderBtn = null;
+      }
+      return;
+    }
+    if (!loadOlderRow) {
+      loadOlderBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-quiet btn-xs timeline-load-older',
+          disabled: tl.loadingOlder,
+          onClick: () => void loadOlder(),
+        },
+        loadOlderLabel(tl.loadingOlder),
+      );
+      loadOlderRow = el('li', { class: 'timeline-load-older-row' }, loadOlderBtn);
+    } else if (loadOlderBtn) {
+      loadOlderBtn.disabled = tl.loadingOlder;
+      loadOlderBtn.textContent = loadOlderLabel(tl.loadingOlder);
+    }
+    if (listEl.children?.[0] !== loadOlderRow) {
+      if (typeof listEl.prepend === 'function') {
+        listEl.prepend(loadOlderRow);
+      } else if (typeof listEl.insertBefore === 'function') {
+        listEl.insertBefore(loadOlderRow, listEl.children?.[0] ?? null);
+      } else {
+        listEl.append(loadOlderRow);
+      }
+    }
+  }
 
   function isNearBottom() {
     if (!listEl) return true;
@@ -226,13 +276,46 @@ export function createTimelineView({
     if (typeof onUnreadChange === 'function') onUnreadChange(val);
   }
 
-  function appendRecordsToList(recs) {
+  function buildGroupedNodes(recs, prevBeforeBatch = null) {
+    const nodes = [];
+    for (let i = 0; i < recs.length; i += 1) {
+      const r = recs[i];
+      const prevRec = i > 0 ? recs[i - 1] : prevBeforeBatch;
+      if (isToolGroupKind(r.kind)) {
+        const lastNode = nodes[nodes.length - 1] ?? null;
+        if (lastNode && lastNode.classList?.contains('timeline-tool-group')) {
+          const groupRecs = groupRecordsMap.get(lastNode) ?? [];
+          groupRecs.push(r);
+          groupRecordsMap.set(lastNode, groupRecs);
+          const innerList = lastNode.querySelector('.timeline-tool-group-list');
+          if (innerList) innerList.append(renderRecord(r, prevRec));
+          const summaryEl = lastNode.querySelector('summary');
+          if (summaryEl) summaryEl.textContent = formatToolGroupSummary(groupRecs);
+        } else {
+          const groupRecs = [r];
+          const summaryEl = el('summary', {});
+          summaryEl.textContent = formatToolGroupSummary(groupRecs);
+          const innerList = el('ul', { class: 'timeline-tool-group-list' }, renderRecord(r, prevRec));
+          const detailsEl = el('details', { class: 'timeline-tool-group' }, summaryEl, innerList);
+          groupRecordsMap.set(detailsEl, groupRecs);
+          nodes.push(detailsEl);
+        }
+      } else {
+        nodes.push(renderRecord(r, prevRec));
+      }
+    }
+    return nodes;
+  }
+
+  function appendRecordsToList(recs, prevBeforeBatch = null) {
     if (!listEl || !recs.length) return;
     if (!tl.groupTools) {
-      listEl.append(...recs.map(renderRecord));
+      listEl.append(...recs.map((r, i) => renderRecord(r, i > 0 ? recs[i - 1] : prevBeforeBatch)));
       return;
     }
-    for (const r of recs) {
+    for (let i = 0; i < recs.length; i += 1) {
+      const r = recs[i];
+      const prevRec = i > 0 ? recs[i - 1] : prevBeforeBatch;
       if (isToolGroupKind(r.kind)) {
         const lastEl = listEl.children?.[listEl.children.length - 1] ?? null;
         if (lastEl && lastEl.classList?.contains('timeline-tool-group')) {
@@ -240,21 +323,98 @@ export function createTimelineView({
           groupRecs.push(r);
           groupRecordsMap.set(lastEl, groupRecs);
           const innerList = lastEl.querySelector('.timeline-tool-group-list');
-          if (innerList) innerList.append(renderRecord(r));
+          if (innerList) innerList.append(renderRecord(r, prevRec));
           const summaryEl = lastEl.querySelector('summary');
           if (summaryEl) summaryEl.textContent = formatToolGroupSummary(groupRecs);
         } else {
           const groupRecs = [r];
           const summaryEl = el('summary', {});
           summaryEl.textContent = formatToolGroupSummary(groupRecs);
-          const innerList = el('ul', { class: 'timeline-tool-group-list' }, renderRecord(r));
+          const innerList = el('ul', { class: 'timeline-tool-group-list' }, renderRecord(r, prevRec));
           const detailsEl = el('details', { class: 'timeline-tool-group' }, summaryEl, innerList);
           groupRecordsMap.set(detailsEl, groupRecs);
           listEl.append(detailsEl);
         }
       } else {
-        listEl.append(renderRecord(r));
+        listEl.append(renderRecord(r, prevRec));
       }
+    }
+  }
+
+  function insertNodesBefore(parent, nodes, refNode) {
+    for (const node of nodes) {
+      if (typeof parent.insertBefore === 'function') {
+        parent.insertBefore(node, refNode);
+      } else if (!refNode) {
+        parent.append(node);
+      } else {
+        parent.prepend(node);
+      }
+    }
+  }
+
+  function prependRecordsToList(olderRecs, prevFirstExisting = null) {
+    if (!listEl || !olderRecs.length) return;
+    const firstContentEl =
+      loadOlderRow && listEl.children?.[0] === loadOlderRow
+        ? (listEl.children?.[1] ?? null)
+        : (listEl.children?.[0] ?? null);
+
+    let anchorEl = firstContentEl;
+    if (
+      prevFirstExisting &&
+      prevFirstExisting.kind === 'hub_started' &&
+      anchorEl &&
+      anchorEl.dataset?.seq === String(prevFirstExisting.seq)
+    ) {
+      const updatedBoundary = renderRecord(prevFirstExisting, olderRecs[olderRecs.length - 1]);
+      if (typeof listEl.insertBefore === 'function') {
+        listEl.insertBefore(updatedBoundary, anchorEl);
+      } else {
+        listEl.prepend(updatedBoundary);
+      }
+      anchorEl.remove();
+      anchorEl = updatedBoundary;
+    }
+
+    if (!tl.groupTools) {
+      const nodes = olderRecs.map((r, i) => renderRecord(r, i > 0 ? olderRecs[i - 1] : null));
+      insertNodesBefore(listEl, nodes, anchorEl);
+      return;
+    }
+
+    // Merge contiguous trailing tool/thinking records into an existing leading tool group
+    // without replacing the <details> element or resetting its open state.
+    let splitIdx = olderRecs.length;
+    if (anchorEl && anchorEl.classList?.contains('timeline-tool-group')) {
+      while (splitIdx > 0 && isToolGroupKind(olderRecs[splitIdx - 1].kind)) {
+        splitIdx -= 1;
+      }
+    }
+
+    if (splitIdx < olderRecs.length && anchorEl) {
+      const trailingTools = olderRecs.slice(splitIdx);
+      const innerList = anchorEl.querySelector('.timeline-tool-group-list');
+      if (innerList) {
+        const firstInner = innerList.children?.[0] ?? null;
+        const toolNodes = trailingTools.map((r, idx) => {
+          const globalIdx = splitIdx + idx;
+          const prevRec = globalIdx > 0 ? olderRecs[globalIdx - 1] : null;
+          return renderRecord(r, prevRec);
+        });
+        insertNodesBefore(innerList, toolNodes, firstInner);
+      }
+      const existingGroupRecs = groupRecordsMap.get(anchorEl) ?? [];
+      const mergedGroupRecs = [...trailingTools, ...existingGroupRecs];
+      groupRecordsMap.set(anchorEl, mergedGroupRecs);
+      const summaryEl = anchorEl.querySelector('summary');
+      if (summaryEl) summaryEl.textContent = formatToolGroupSummary(mergedGroupRecs);
+    }
+
+    const prefixRecs = olderRecs.slice(0, splitIdx);
+    if (prefixRecs.length) {
+      const prefixNodes = buildGroupedNodes(prefixRecs, null);
+      insertNodesBefore(listEl, prefixNodes, anchorEl);
     }
   }
 
@@ -378,11 +538,10 @@ export function createTimelineView({
     );
   }
 
-  function renderRecord(r) {
+  function renderRecord(r, prevRecord = null) {
     const hub = r.kind === 'hub_stopped' || r.kind === 'hub_started';
     const text = r.text?.text ?? '';
-    const gap = hubGap(r, tl.prev);
-    tl.prev = r;
+    const gap = hubGap(r, prevRecord);
     const isThinking = r.kind === 'thinking';
     const isChatTurn = r.kind === 'prompt' || r.kind === 'turn_end' || r.kind === 'assistant_message' || isThinking;
     const inlineLimit = isChatTurn ? CHAT_INLINE_LIMIT : DEFAULT_INLINE_LIMIT;
@@ -459,6 +618,49 @@ export function createTimelineView({
     matchCountEl.textContent = `${matched} / ${total} matches`;
   }
 
+  async function loadOlder() {
+    if (!tl.open || !listEl || tl.loadingOlder || !tl.hasMoreBefore || !tl.oldestSeq || isFiltered()) return;
+    tl.loadingOlder = true;
+    syncLoadOlderButton();
+    const gen = tl.gen;
+    const id = tl.id;
+    const beforeSeq = tl.oldestSeq;
+    try {
+      const page = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?before=${beforeSeq}&limit=${TAIL_PAGE}`);
+      if (gen !== tl.gen || id !== tl.id || !tl.open || isFiltered()) return;
+      const olderRecs = page.records ?? [];
+      const prevScrollHeight = Number(listEl.scrollHeight || 0);
+      const prevFirstExisting = tl.records[0] ?? null;
+
+      tl.hasMoreBefore = Boolean(page.has_more_before);
+      if (olderRecs.length) {
+        tl.records = [...olderRecs, ...tl.records];
+        tl.count = tl.records.length;
+        tl.oldestSeq = tl.records[0]?.seq ?? 0;
+        prependRecordsToList(olderRecs, prevFirstExisting);
+      }
+      syncLoadOlderButton();
+
+      const nextScrollHeight = Number(listEl.scrollHeight || 0);
+      const delta = nextScrollHeight - prevScrollHeight;
+      if (delta !== 0) {
+        listEl.scrollTop = Number(listEl.scrollTop || 0) + delta;
+      }
+      if (olderRecs.length && typeof onRecordsChange === 'function') {
+        onRecordsChange([...tl.records]);
+      }
+    } catch (err) {
+      if (gen !== tl.gen || id !== tl.id || !tl.open) return;
+      if (liveEl) {
+        liveEl.textContent = `could not load older: ${err.message}`;
+      }
+    } finally {
+      if (gen !== tl.gen) return;
+      tl.loadingOlder = false;
+      syncLoadOlderButton();
+    }
+  }
+
   async function loadMore() {
     if (!tl.open || !listEl) return;
     if (tl.loading) {
@@ -466,24 +668,25 @@ export function createTimelineView({
       return;
     }
     tl.loading = true;
+    const gen = tl.gen;
     const id = tl.id;
     const activeQuery = tl.query.trim();
     const activeKind = tl.kind || 'all';
     const filtered = Boolean(activeQuery) || activeKind !== 'all';
     try {
       if (filtered) {
+        syncLoadOlderButton();
         const params = new URLSearchParams({ limit: String(PAGE) });
         if (activeQuery) params.set('q', activeQuery);
         if (activeKind !== 'all') params.set('kind', activeKind);
         const page = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?${params.toString()}`);
-        if (id !== tl.id || !tl.open || activeQuery !== tl.query.trim() || activeKind !== (tl.kind || 'all')) return;
+        if (gen !== tl.gen || id !== tl.id || !tl.open || activeQuery !== tl.query.trim() || activeKind !== (tl.kind || 'all')) return;
         renderState(page);
-        tl.prev = null;
         const recs = page.records ?? [];
         tl.count = recs.length;
         updateMatchBadge(page.total_matched ?? recs.length, page.total_records ?? recs.length);
         if (recs.length) {
-          listEl.replaceChildren(...recs.map(renderRecord));
+          listEl.replaceChildren(...recs.map((r, i) => renderRecord(r, i > 0 ? recs[i - 1] : null)));
         } else {
           const msg = activeQuery
             ? `No mission log records match "${activeQuery}".`
@@ -494,51 +697,117 @@ export function createTimelineView({
       }
 
       updateMatchBadge(0, 0);
-      const initialLoad = tl.after === 0;
+      const initialLoad = !tl.initialized;
       const stick = initialLoad || isNearBottom();
-      const savedScrollTop = listEl.scrollTop;
       let addedCount = 0;
 
-      for (;;) {
-        const page = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?after=${tl.after}&limit=${PAGE}`);
-        if (id !== tl.id || !tl.open || isFiltered()) return;
+      if (initialLoad) {
+        const page = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?tail=${TAIL_PAGE}`);
+        if (gen !== tl.gen || id !== tl.id || !tl.open || isFiltered()) return;
         renderState(page);
         const pageRecs = page.records ?? [];
+
+        if (typeof page.has_more_before === 'boolean') {
+          if (pageRecs.length) {
+            listEl.querySelector('.timeline-empty')?.remove();
+            tl.count += pageRecs.length;
+            tl.records.push(...pageRecs);
+            addedCount += pageRecs.length;
+            appendRecordsToList(pageRecs, null);
+          }
+          tl.oldestSeq = tl.records[0]?.seq ?? 0;
+          tl.after = Math.max(tl.after, page.next_after ?? 0);
+          tl.hasMoreBefore = page.has_more_before;
+          tl.initialized = true;
+          syncLoadOlderButton();
+          if (!tl.records.length) listEl.replaceChildren(emptyItem());
+          listEl.scrollTop = listEl.scrollHeight;
+          setUnread(0);
+          if (typeof onRecordsChange === 'function') onRecordsChange([...tl.records]);
+          return;
+        }
+
+        // Older hub fallback when has_more_before is absent: consume this page and drain forward.
         if (pageRecs.length) {
           listEl.querySelector('.timeline-empty')?.remove();
+          const prevRec = tl.records[tl.records.length - 1] ?? null;
           tl.count += pageRecs.length;
           tl.records.push(...pageRecs);
           addedCount += pageRecs.length;
-          appendRecordsToList(pageRecs);
+          appendRecordsToList(pageRecs, prevRec);
         }
-        if (initialLoad || stick) {
+        const movedFirst = (page.next_after ?? 0) > tl.after;
+        tl.after = Math.max(tl.after, page.next_after ?? 0);
+        tl.oldestSeq = tl.records[0]?.seq ?? 0;
+        tl.hasMoreBefore = false;
+
+        if (movedFirst && pageRecs.length >= TAIL_PAGE) {
+          for (;;) {
+            const nextPage = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?after=${tl.after}&limit=${PAGE}`);
+            if (gen !== tl.gen || id !== tl.id || !tl.open || isFiltered()) return;
+            renderState(nextPage);
+            const nextRecs = nextPage.records ?? [];
+            if (nextRecs.length) {
+              listEl.querySelector('.timeline-empty')?.remove();
+              const prevRec = tl.records[tl.records.length - 1] ?? null;
+              tl.count += nextRecs.length;
+              tl.records.push(...nextRecs);
+              addedCount += nextRecs.length;
+              appendRecordsToList(nextRecs, prevRec);
+            }
+            const moved = (nextPage.next_after ?? 0) > tl.after;
+            tl.after = Math.max(tl.after, nextPage.next_after ?? 0);
+            if (!moved || nextRecs.length < PAGE) break;
+          }
+        }
+        tl.initialized = true;
+        if (!tl.records.length) listEl.replaceChildren(emptyItem());
+        listEl.scrollTop = listEl.scrollHeight;
+        setUnread(0);
+        if (typeof onRecordsChange === 'function') onRecordsChange([...tl.records]);
+        return;
+      }
+
+      for (;;) {
+        const page = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?after=${tl.after}&limit=${PAGE}`);
+        if (gen !== tl.gen || id !== tl.id || !tl.open || isFiltered()) return;
+        renderState(page);
+        const pageRecs = page.records ?? [];
+        const savedScrollTop = listEl.scrollTop;
+        if (pageRecs.length) {
+          listEl.querySelector('.timeline-empty')?.remove();
+          const prevRec = tl.records[tl.records.length - 1] ?? null;
+          tl.count += pageRecs.length;
+          tl.records.push(...pageRecs);
+          addedCount += pageRecs.length;
+          appendRecordsToList(pageRecs, prevRec);
+        }
+        if (stick) {
           listEl.scrollTop = listEl.scrollHeight;
         } else if (pageRecs.length) {
           listEl.scrollTop = savedScrollTop;
         }
-        const moved = page.next_after > tl.after;
-        tl.after = Math.max(tl.after, page.next_after);
+        const moved = (page.next_after ?? 0) > tl.after;
+        tl.after = Math.max(tl.after, page.next_after ?? 0);
         if (!moved || pageRecs.length < PAGE) break;
       }
-      if (!listEl.children.length) listEl.replaceChildren(emptyItem());
+      if (!tl.records.length) listEl.replaceChildren(emptyItem());
       if (addedCount > 0) {
-        if (!initialLoad && !stick) {
+        if (!stick) {
           setUnread(tl.unreadCount + addedCount);
-        } else if (initialLoad) {
-          setUnread(0);
         }
         if (typeof onRecordsChange === 'function') onRecordsChange([...tl.records]);
-      } else if (initialLoad && typeof onRecordsChange === 'function') {
-        onRecordsChange([...tl.records]);
       }
     } catch (err) {
-      if (id !== tl.id || !tl.open) return;
+      if (gen !== tl.gen || id !== tl.id || !tl.open) return;
       if (err.status === 404) {
-        if (!listEl.children.length) listEl.replaceChildren(emptyItem());
+        tl.initialized = true;
+        if (!tl.records.length) listEl.replaceChildren(emptyItem());
       } else if (liveEl) {
         liveEl.textContent = `could not read: ${err.message}`;
       }
     } finally {
+      if (gen !== tl.gen) return;
       tl.loading = false;
       if (tl.again && tl.open) {
         tl.again = false;
@@ -578,10 +847,18 @@ export function createTimelineView({
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+      tl.gen += 1;
       tl.after = 0;
-      tl.prev = null;
+      tl.oldestSeq = 0;
+      tl.hasMoreBefore = false;
+      tl.initialized = true;
+      tl.loading = false;
+      tl.loadingOlder = false;
+      tl.again = false;
       tl.count = 0;
       tl.records = [];
+      loadOlderRow = null;
+      loadOlderBtn = null;
       setUnread(0);
       listEl?.replaceChildren(emptyItem('History deleted.'));
       if (typeof onRecordsChange === 'function') onRecordsChange([]);
@@ -611,11 +888,19 @@ export function createTimelineView({
         }
         return;
       }
+      tl.gen += 1;
       tl.id = id;
       tl.after = 0;
-      tl.prev = null;
+      tl.oldestSeq = 0;
+      tl.hasMoreBefore = false;
+      tl.initialized = false;
+      tl.loading = false;
+      tl.loadingOlder = false;
+      tl.again = false;
       tl.count = 0;
       tl.records = [];
+      loadOlderRow = null;
+      loadOlderBtn = null;
       setUnread(0);
       tl.open = true;
       tl.live = wantLive;
@@ -630,12 +915,20 @@ export function createTimelineView({
       const nextQ = String(query ?? '');
       const nextK = String(kind ?? 'all') || 'all';
       if (nextQ === tl.query && nextK === tl.kind) return;
+      tl.gen += 1;
       tl.query = nextQ;
       tl.kind = nextK;
       tl.after = 0;
-      tl.prev = null;
+      tl.oldestSeq = 0;
+      tl.hasMoreBefore = false;
+      tl.initialized = false;
+      tl.loading = false;
+      tl.loadingOlder = false;
+      tl.again = false;
       tl.count = 0;
       tl.records = [];
+      loadOlderRow = null;
+      loadOlderBtn = null;
       setUnread(0);
       if (tl.open && listEl) {
         listEl.replaceChildren();
@@ -648,10 +941,12 @@ export function createTimelineView({
       tl.groupTools = next;
       if (!tl.open || !listEl || isFiltered()) return;
       const stick = isNearBottom();
-      tl.prev = null;
+      loadOlderRow = null;
+      loadOlderBtn = null;
       listEl.replaceChildren();
       if (tl.records.length) {
-        appendRecordsToList(tl.records);
+        appendRecordsToList(tl.records, null);
+        syncLoadOlderButton();
       } else {
         listEl.replaceChildren(emptyItem());
       }
@@ -668,12 +963,21 @@ export function createTimelineView({
       return [...tl.records];
     },
     detach() {
+      tl.gen += 1;
       tl.open = false;
       tl.id = '';
       tl.after = 0;
-      tl.prev = null;
+      tl.oldestSeq = 0;
+      tl.hasMoreBefore = false;
+      tl.initialized = false;
+      tl.loading = false;
+      tl.loadingOlder = false;
+      tl.again = false;
       tl.count = 0;
       tl.records = [];
+      loadOlderRow = null;
+      loadOlderBtn = null;
+      listEl?.replaceChildren();
       setUnread(0);
       updateMatchBadge(0, 0);
       closeStream();

@@ -257,6 +257,16 @@ export function createScoutController(deps) {
     scoutState.pixiMap?.refreshTheme();
   }
 
+  function setVisible(visible) {
+    const show = Boolean(visible);
+    scoutState.pixiMap?.setPaused(!show);
+    if (!show) {
+      marimoWorkbench.pausePolling();
+    } else if (scoutState.activeTab === 'sandbox' && !document.getElementById('view-scout')?.hidden) {
+      renderSandboxPanel(getActiveExpedition());
+    }
+  }
+
   async function handleLaunchExpedition(id) {
     try {
       const updated = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(id)}/launch`, {
@@ -711,6 +721,8 @@ export function createScoutController(deps) {
     bindEvents,
     refreshData,
     render,
+    updateNavBadge,
+    setVisible,
     refreshTheme,
     setActiveTab,
     getExpeditions: () => scoutState.expeditions,

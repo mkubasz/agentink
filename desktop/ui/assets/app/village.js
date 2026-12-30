@@ -259,6 +259,25 @@ export function createVillageController(ctx) {
 
   /* Host-owned persistent PixiJS v8 village renderer (reused across view updates). */
   const pixiStage = createPixiVillageStage();
+  let explicitlyHidden = false;
+  let labelNudgeFrame = 0;
+
+  function setVisible(visible) {
+    const show = Boolean(visible);
+    explicitlyHidden = !show;
+    pixiStage.setPaused(!show);
+  }
+
+  function scheduleLabelNudge(boardWrap) {
+    if (!boardWrap || typeof requestAnimationFrame !== 'function') return;
+    if (labelNudgeFrame && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(labelNudgeFrame);
+    }
+    labelNudgeFrame = requestAnimationFrame(() => {
+      labelNudgeFrame = 0;
+      nudgeRenderedLabels(boardWrap);
+    });
+  }
 
   /* Per-session viewport camera state (zoom & pan inside #village-stage). */
   const camera = {
@@ -724,6 +743,45 @@ export function createVillageController(ctx) {
     });
 
     const hasBrowserPixi = typeof window !== 'undefined' && typeof WebGLRenderingContext !== 'undefined';
+    const gridLabelText = `${size}×${size} · ${worldName(worlds.get(theme), 'en') || (theme === THEME_EDO ? 'Edo' : 'Forest')}`;
+    const mobileHost = document.getElementById('village-mobile-buildings');
+
+    const existingWrap = hasBrowserPixi ? stage?.querySelector('.iso-board-wrap') : null;
+    const existingPixiHost = existingWrap?.querySelector('.iso-pixi-host') ?? null;
+    const existingViewport = existingWrap?.querySelector('.iso-viewport') ?? null;
+    const existingBoard = existingWrap?.querySelector('.iso-board') ?? null;
+
+    if (hasBrowserPixi && existingWrap && existingPixiHost && existingViewport && existingBoard) {
+      existingWrap.dataset.gridSize = String(size);
+      existingWrap.dataset.villageTheme = theme;
+      existingBoard.replaceChildren(svg, ...buildingNodes);
+      const existingBadge = existingWrap.querySelector('.village-map-badge');
+      if (existingBadge) {
+        existingBadge.textContent = gridLabelText;
+        existingBadge.setAttribute('aria-label', `Island size ${size} by ${size}`);
+      }
+      const existingZoomLabel = document.getElementById('village-zoom-label');
+      applyCameraTransform(existingViewport, existingZoomLabel);
+
+      if (mobileHost) {
+        mobileHost.replaceChildren(...mobileChips);
+      } else {
+        const inlineMobile = stage?.querySelector('.village-mobile-buildings');
+        if (inlineMobile) inlineMobile.replaceChildren(...mobileChips);
+      }
+
+      void pixiStage.render(existingPixiHost, effectiveLayout, {
+        buildMode: state.buildMode,
+        buildTool: state.buildTool,
+        movingBuildingId: state.movingBuildingId,
+        isDark: isDarkThemeActive(),
+        projectName: proj.name,
+      });
+
+      scheduleLabelNudge(existingWrap);
+      return;
+    }
+
     const pixiHost = el('div', { class: 'iso-pixi-host' });
     const existingCanvas = pixiStage.getCanvas();
     if (existingCanvas) {
@@ -795,7 +853,7 @@ export function createVillageController(ctx) {
           id: 'village-zoom-fit-btn',
           title: 'Reset zoom',
           onClick: () => {
-            resetCamera(proj.slug);
+            resetCamera(camera.project);
             applyCameraTransform(viewport, zoomLabel);
           },
         },
@@ -806,7 +864,7 @@ export function createVillageController(ctx) {
     const gridPill = el(
       'div',
       { class: 'village-map-badge mono-meta', 'aria-label': `Island size ${size} by ${size}` },
-      `${size}×${size} · ${worldName(worlds.get(theme), 'en') || (theme === THEME_EDO ? 'Edo' : 'Forest')}`,
+      gridLabelText,
     );
 
     const boardWrap = el(
@@ -855,7 +913,6 @@ export function createVillageController(ctx) {
     boardWrap.addEventListener('pointerup', endPan);
     boardWrap.addEventListener('pointerleave', endPan);
 
-    const mobileHost = document.getElementById('village-mobile-buildings');
     if (mobileHost) {
       if (stage) stage.replaceChildren(boardWrap);
       mobileHost.replaceChildren(...mobileChips);
@@ -866,12 +923,8 @@ export function createVillageController(ctx) {
       );
     }
 
-    // Exact post-layout DOM anti-overlap pass so rendered label plates never touch
-    // regardless of font metrics, locale (EN/PL), or building count (1..24).
-    nudgeRenderedLabels(boardWrap);
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => nudgeRenderedLabels(boardWrap));
-    }
+    // Schedule post-layout DOM anti-overlap pass once in rAF to avoid forced sync reflow.
+    scheduleLabelNudge(boardWrap);
   }
 
   function nudgeRenderedLabels(boardWrap) {
@@ -1122,6 +1175,9 @@ export function createVillageController(ctx) {
   }
 
   function renderVillageView() {
+    if (explicitlyHidden || Boolean(document.getElementById('view-village')?.hidden)) {
+      return;
+    }
     const tr = panelText(document.documentElement.lang);
     const pl = document.documentElement.lang === 'pl';
     const proj = getActiveVillageProject();
@@ -1244,6 +1300,7 @@ export function createVillageController(ctx) {
 
   return {
     renderVillageView,
+    setVisible,
     focusBuilding,
     selectBuilding: focusBuilding,
   };

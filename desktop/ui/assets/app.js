@@ -1,4 +1,5 @@
 import { transitionView } from '/assets/core/dom.js';
+import { createViewScheduler } from '/assets/core/view-scheduler.js';
 import { createTabSync } from '/assets/core/http.js';
 import { formatHubError } from '/assets/core/hub-errors.js';
 import { line } from '/assets/core/plain-text.js';
@@ -332,8 +333,11 @@ async function refreshProjectVillage(slug) {
         // Ignore storage write errors.
       }
     }
-    if (state.view === 'village' && getActiveVillageProject()?.slug === slug) {
-      renderVillageView();
+    if (state.view === 'village' && getActiveVillageProject()?.slug === slug && !state.zenMode) {
+      viewScheduler.markDirty('village', 'world');
+      viewScheduler.renderIfDirty('village');
+    } else {
+      viewScheduler.markDirty('village', 'world');
     }
   } catch {
     // Keep current in-memory layout on transient fetch error.
@@ -510,11 +514,10 @@ const worldController = createWorldController({
   onChange: () => {
     applyPanelI18n(document.documentElement.lang || 'en');
     renderWorldSetting();
-    renderVillageView();
-    renderWorldMap();
-    renderWorldMode();
-    campaignsView?.render();
-    scoutController?.render();
+    viewScheduler.markDirty('village', 'world', 'campaigns', 'scout', 'settings');
+    if (!state.zenMode) {
+      viewScheduler.renderIfDirty(state.view);
+    }
   },
 });
 
@@ -732,11 +735,16 @@ async function dismissHostAttention(item, btn) {
 
 function renderWaitingViews() {
   renderNavOpenCount();
-  renderVillageView();
-  renderInbox();
-  missionsController.render();
-  if (state.zenMode) zenController.render();
-  renderMissionHistoryInDialog();
+  missionsController.updateNavBadge();
+  viewScheduler.markDirty('village', 'inbox', 'missions');
+  if (state.zenMode) {
+    zenController.render();
+  } else {
+    viewScheduler.renderIfDirty(state.view);
+  }
+  if (document.getElementById('mission-dialog')?.open) {
+    renderMissionHistoryInDialog();
+  }
   scheduleInboxTimer();
 }
 
@@ -803,19 +811,15 @@ function refreshInbox() {
       state.inbox = sameAsPending ? state.worldPendingInbox : (filteredInbox || []);
 
       renderNavOpenCount();
-      renderInbox();
-      if (state.view === 'world') {
-        renderWorldMap();
-        renderWorldMode();
-      }
-      if (state.view === 'village') renderVillageView();
-      if (state.view === 'kanban') {
+      viewScheduler.markDirty('inbox', 'world', 'village', 'kanban', 'plans', 'missions');
+      if (state.zenMode) {
+        zenController.render();
+      } else if (state.view === 'kanban') {
         renderSideQuests();
         renderPeekDrawer();
+      } else {
+        viewScheduler.renderIfDirty(state.view);
       }
-      if (state.view === 'plans') renderPlans();
-      if (state.view === 'missions') missionsController.render();
-      if (state.zenMode) zenController.render();
       missionsController.invalidateResume({ silent: true });
       stewardController?.refreshContextTray?.();
     } catch {
@@ -881,10 +885,18 @@ function hubStatusChanged() {
 function switchView(name, updateHash = true, opts = {}) {
   if (!RAIL_VIEWS.includes(name)) return Promise.resolve();
   if (state.zenMode && updateHash) {
-    exitZenMode({ skipHash: true });
+    exitZenMode({ skipHash: true, skipRender: true });
   }
   const prevView = state.view;
   const applySwitch = () => {
+    const showFull = !state.zenMode;
+    if (prevView && prevView !== name) {
+      if (prevView === 'village') villageCtrl.setVisible(false);
+      if (prevView === 'scout') scoutController.setVisible(false);
+      if (prevView === 'missions') missionsController.setVisible(false);
+      if (prevView === 'knowledge') knowledgeController.setVisible(false);
+    }
+
     state.view = name;
     for (const btn of document.querySelectorAll('.nav-tab')) {
       const active = btn.dataset.view === name;
@@ -903,15 +915,24 @@ function switchView(name, updateHash = true, opts = {}) {
       }
     }
     updateDocumentTitle();
-    missionsController.setVisible(!state.zenMode && name === 'missions');
-    knowledgeController.setVisible(!state.zenMode && name === 'knowledge');
+    renderHeaderState();
+
+    villageCtrl.setVisible(showFull && name === 'village');
+    scoutController.setVisible(showFull && name === 'scout');
+    missionsController.setVisible(showFull && name === 'missions', { render: false });
+    knowledgeController.setVisible(showFull && name === 'knowledge');
     if (name === 'orders' && !ordersController.isLoaded()) {
       void ordersController.load();
     }
     if (name === 'settings') {
       settingsView.show(opts.section || parseSettingsHash(window.location.hash) || '');
     }
-    renderAllViews();
+    if (showFull) {
+      if (name === 'missions') {
+        viewScheduler.markDirty('missions');
+      }
+      viewScheduler.renderIfDirty(name);
+    }
     stewardController?.refreshContextTray?.();
   };
 
@@ -923,7 +944,7 @@ function switchView(name, updateHash = true, opts = {}) {
 
   return transitionView(applySwitch, {
     focusTarget,
-    skipAnimation: Boolean(opts.skipAnimation) || !updateHash || !prevView || prevView === name,
+    skipAnimation: true,
   });
 }
 
@@ -970,6 +991,8 @@ function enterZenMode({ updateHash = true, persist = true } = {}) {
       // Ignore history errors in restricted contexts.
     }
   }
+  villageCtrl.setVisible(false);
+  scoutController.setVisible(false);
   missionsController.setVisible(false);
   knowledgeController.setVisible(false);
   zenController.setVisible(true);
@@ -982,7 +1005,7 @@ function enterZenMode({ updateHash = true, persist = true } = {}) {
   stewardController?.refreshContextTray?.();
 }
 
-function exitZenMode({ updateHash = true, persist = true, skipHash = false } = {}) {
+function exitZenMode({ updateHash = true, persist = true, skipHash = false, skipRender = false } = {}) {
   const shouldUpdateHash = updateHash && !skipHash;
   state.zenMode = false;
   document.body.classList.remove('is-zen-mode');
@@ -998,8 +1021,15 @@ function exitZenMode({ updateHash = true, persist = true, skipHash = false } = {
     saveZenPreference(ZEN_MODE_STORAGE_KEY, '0');
   }
   zenController.setVisible(false);
-  missionsController.setVisible(state.view === 'missions');
-  knowledgeController.setVisible(state.view === 'knowledge');
+  if (!skipRender) {
+    villageCtrl.setVisible(state.view === 'village');
+    scoutController.setVisible(state.view === 'scout');
+    missionsController.setVisible(state.view === 'missions', { render: false });
+    knowledgeController.setVisible(state.view === 'knowledge');
+    if (state.view === 'missions') {
+      viewScheduler.markDirty('missions');
+    }
+  }
   if (shouldUpdateHash) {
     try {
       history.replaceState(null, '', viewToHash(state.view));
@@ -1009,7 +1039,10 @@ function exitZenMode({ updateHash = true, persist = true, skipHash = false } = {
   }
   syncTopbarHeight();
   updateDocumentTitle();
-  renderAllViews();
+  if (!skipRender) {
+    renderSharedChrome();
+    viewScheduler.renderIfDirty(state.view);
+  }
   stewardController?.refreshContextTray?.();
 }
 
@@ -1025,6 +1058,7 @@ function enterProjectVillage(slug) {
     state.selectedBuildingId = layout.buildings[0]?.id || null;
   }
   state.movingBuildingId = null;
+  viewScheduler.markDirty('village');
   switchView('village');
 }
 
@@ -1112,7 +1146,8 @@ async function refreshAll() {
       state.activeVillageProject = state.projects[0].slug;
     }
 
-    renderNavOpenCount();
+    renderSharedChrome();
+    viewScheduler.markAllDirty();
     scheduleInboxTimer();
 
     if (!state.hasRoutedInitial) {
@@ -1146,6 +1181,7 @@ async function refreshAll() {
   } catch (err) {
     if (!state.hasRoutedInitial) {
       state.hasRoutedInitial = true;
+      viewScheduler.markAllDirty();
       const hashed = hashToView(window.location.hash);
       const savedZen = loadZenPreference(ZEN_MODE_STORAGE_KEY, '0') === '1';
       if (hashed === 'zen') {
@@ -1166,20 +1202,22 @@ async function refreshAll() {
   }
 }
 
-function renderAllViews() {
+function renderSharedChrome() {
   renderHeaderState();
   renderFilterOptions();
-  renderWorldMap();
-  if (state.view === 'world') renderWorldMode();
-  if (state.view === 'campaigns') campaignsView?.render();
-  renderVillageView();
-  renderKanban();
-  missionsController.render();
-  renderInbox();
-  renderPlans();
-  ordersController.render();
-  scoutController.render();
-  if (state.zenMode) zenController.render();
+  renderNavOpenCount();
+  missionsController.updateNavBadge();
+  scoutController.updateNavBadge();
+}
+
+function renderAllViews() {
+  renderSharedChrome();
+  viewScheduler.markAllDirty();
+  if (state.zenMode) {
+    zenController.render();
+  } else {
+    viewScheduler.renderActive(state.view);
+  }
   if (document.getElementById('mission-dialog')?.open) {
     syncMissionProfilesAndBanner();
     renderMissionHistoryInDialog();
@@ -1471,8 +1509,9 @@ function applyTheme(scheme) {
   if (meta) meta.content = next;
   document.documentElement.dataset.theme = next;
   scoutController?.refreshTheme();
-  if (state.view === 'village' && typeof renderVillageView === 'function') {
-    renderVillageView();
+  viewScheduler?.markDirty('village');
+  if (!state.zenMode && state.view === 'village') {
+    viewScheduler?.renderIfDirty('village');
   }
 }
 
@@ -1525,12 +1564,12 @@ function wireThemeAndStorageSync() {
     if (e.key && e.key.startsWith(VILLAGE_LAYOUT_PREFIX)) {
       const slug = e.key.slice(VILLAGE_LAYOUT_PREFIX.length);
       state.layouts.delete(slug);
-      renderWorldMap();
-      renderVillageView();
+      viewScheduler.markDirty('world', 'village');
+      if (!state.zenMode) viewScheduler.renderIfDirty(state.view);
     } else if (e.key === null) {
       state.layouts.clear();
-      renderWorldMap();
-      renderVillageView();
+      viewScheduler.markDirty('world', 'village');
+      if (!state.zenMode) viewScheduler.renderIfDirty(state.view);
     }
   });
 }
@@ -1954,6 +1993,7 @@ const missionsController = createMissionsController({
   sendExpeditionInput: (id, text) => scoutController.sendExpeditionInput(id, text),
   openInScout: (id) => {
     void scoutController.selectExpedition(id);
+    viewScheduler.markDirty('scout');
     switchView('scout');
   },
   openSpecDialog,
@@ -1994,6 +2034,7 @@ const knowledgeController = createKnowledgeController({
   },
   openScoutExpedition: (scoutId) => {
     void scoutController.selectExpedition(scoutId);
+    viewScheduler.markDirty('scout');
     switchView('scout');
   },
 });
@@ -2027,6 +2068,26 @@ const zenController = createZenController({
   onQuestionsAnswered: (items) => {
     missionsController.optimisticMarkAnswered(items);
     missionsController.invalidateResume({ silent: true });
+  },
+});
+
+const viewScheduler = createViewScheduler(RAIL_VIEWS, {
+  village: () => renderVillageView(),
+  world: () => {
+    renderWorldMap();
+    renderWorldMode();
+  },
+  missions: () => missionsController.render(),
+  inbox: () => renderInbox(),
+  kanban: () => renderKanban(),
+  orders: () => ordersController.render(),
+  scout: () => scoutController.render(),
+  campaigns: () => campaignsView?.render(),
+  knowledge: () => {},
+  plans: () => renderPlans(),
+  settings: () => {
+    renderWorldSetting();
+    settingsView.renderAbout();
   },
 });
 
@@ -2216,20 +2277,21 @@ function init() {
     }
   };
 
+  const SPOTLIGHT_ENTITY_TYPES = new Set(['building', 'spec', 'plan', 'decision', 'question', 'mission', 'order']);
+
   const spotlightInPanel = async (target = {}) => {
     const targetType = String(target?.target_type || target?.targetType || '').trim();
     const rawId = String(target?.id || '').trim();
     const targetProject = String(target?.project || '').trim();
     const rawView = String(target?.view || '').trim();
 
-    if (state.zenMode) {
-      exitZenMode({ skipHash: true });
-    }
-
     if (targetType === 'view') {
       const view = rawView || rawId;
       if (!RAIL_VIEWS.includes(view)) {
         return { success: false, error: `Spotlight target not found: view ${view}` };
+      }
+      if (state.zenMode) {
+        exitZenMode({ skipHash: true, skipRender: true });
       }
       if (targetProject && state.project !== targetProject) {
         selectProjectFilter(targetProject);
@@ -2250,10 +2312,18 @@ function init() {
     if (!rawId) {
       return { success: false, error: `Spotlight target not found: ${targetType || 'unknown'} (missing id)` };
     }
+    if (!SPOTLIGHT_ENTITY_TYPES.has(targetType)) {
+      return { success: false, error: `Unsupported spotlight target_type: ${targetType}` };
+    }
+
+    if (state.zenMode) {
+      exitZenMode({ skipHash: true, skipRender: true });
+    }
 
     if (targetType === 'building') {
       if (targetProject) {
         state.activeVillageProject = targetProject;
+        viewScheduler.markDirty('village');
         if (state.project && state.project !== targetProject) {
           selectProjectFilter(targetProject);
           await refreshAll();
@@ -2503,12 +2573,16 @@ function init() {
         selectProjectFilter(project);
         const sel = document.getElementById('project-filter');
         if (sel) sel.value = project;
+        renderSharedChrome();
+        viewScheduler.markAllDirty();
       }
       if (view === 'zen') {
         enterZenMode();
       } else if (view) {
-        if (state.zenMode) exitZenMode({ skipHash: true });
         switchView(view);
+      } else if (project !== undefined && project !== null) {
+        if (state.zenMode) zenController.render();
+        else viewScheduler.renderIfDirty(state.view);
       }
       if (spec_id && project) {
         await openSpecDialog(project, spec_id);
@@ -2533,16 +2607,18 @@ function init() {
     });
   }
 
-  /* Re-render localized views & dropdowns whenever Profile language (EN <-> PL) changes. */
+  /* Re-render localized active view & dropdowns whenever Profile language (EN <-> PL) changes. */
   if (typeof MutationObserver === 'function' && document.documentElement) {
     const langObserver = new MutationObserver(() => {
-      renderFilterOptions();
-      renderWorldMap();
-      renderVillageView();
-      renderInbox();
-      missionsController.render();
+      renderSharedChrome();
       improveSettings.draw();
       updateDocumentTitle();
+      viewScheduler.markAllDirty();
+      if (state.zenMode) {
+        zenController.render();
+      } else {
+        viewScheduler.renderIfDirty(state.view);
+      }
     });
     langObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   }
@@ -2734,16 +2810,25 @@ function init() {
       return;
     }
     if (state.zenMode) {
-      exitZenMode({ skipHash: true, persist: true });
+      if (target !== state.view) {
+        exitZenMode({ skipHash: true, persist: true, skipRender: true });
+        switchView(target, false);
+      } else {
+        exitZenMode({ skipHash: true, persist: true });
+      }
+      return;
     }
     if (target !== state.view) {
       switchView(target, false);
     } else if (target === 'settings') {
       settingsView.show(parseSettingsHash(window.location.hash) || '');
     } else {
-      missionsController.setVisible(target === 'missions');
+      villageCtrl.setVisible(target === 'village');
+      scoutController.setVisible(target === 'scout');
+      missionsController.setVisible(target === 'missions', { render: false });
       knowledgeController.setVisible(target === 'knowledge');
-      renderAllViews();
+      if (target === 'missions') viewScheduler.markDirty('missions');
+      viewScheduler.renderIfDirty(target);
     }
   });
 

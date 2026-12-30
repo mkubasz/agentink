@@ -17,14 +17,17 @@ type Record struct {
 	Origin *api.OriginSeq
 }
 
-// Read asks for a page of the timeline after seq After, with optional
-// case-insensitive text search (Query) and kind filter (Kind).
+// Read asks for a page of the timeline after seq After, from the newest Tail
+// records, or before seq Before, with optional case-insensitive text search
+// (Query) and kind filter (Kind).
 type Read struct {
-	ID    string
-	After int64
-	Limit int
-	Query string
-	Kind  string
+	ID     string
+	After  int64
+	Tail   int
+	Before int64
+	Limit  int
+	Query  string
+	Kind   string
 }
 
 // Page limits for GET.

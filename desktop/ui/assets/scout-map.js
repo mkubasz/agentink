@@ -149,6 +149,7 @@ export class ScoutPixiMap {
     this.app = null;
     this.initPromise = null;
     this.destroyed = false;
+    this.paused = false;
     this.expedition = null;
     this.selectedWaypointId = null;
     this.width = 760;
@@ -247,11 +248,21 @@ export class ScoutPixiMap {
       }
 
       this.redrawAll(true);
+      if (this.paused) {
+        app.ticker.stop();
+      }
       void this.loadAssets();
       return true;
     })();
 
     return this.initPromise;
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (!this.app?.ticker) return;
+    if (this.paused) this.app.ticker.stop();
+    else this.app.ticker.start();
   }
 
   async loadAssets() {

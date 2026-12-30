@@ -66,12 +66,19 @@ function createNode(tag = 'div', ns = '') {
     removeAttribute(k) {
       delete this.attributes[k];
     },
+    get ownerDocument() {
+      return globalThis.document;
+    },
     append(...nodes) {
       for (const n of nodes) {
         if (n === null || n === undefined || n === false) continue;
         this.children.push(typeof n === 'string' ? { nodeType: 3, textContent: n } : n);
       }
       this.childNodes = this.children;
+    },
+    appendChild(n) {
+      this.append(n);
+      return n;
     },
     replaceChildren(...nodes) {
       this.children = [];
@@ -443,4 +450,155 @@ test('mission header: one status line, details collapsed and remembered, seconda
   $('mission-tab-resume').listeners.click();
   assert.equal($('mission-activity-tools').hidden, true);
   await new Promise((r) => setImmediate(r));
+});
+
+test('hidden #view-missions skips feed/detail/resume work in render() while updating #nav-missions-count', async (t) => {
+  const $ = installMissionDOM(t, 'en');
+  const panel = createNode('section');
+  panel.setAttribute('id', 'view-missions');
+  panel.hidden = true;
+  const navBadge = createNode('span');
+  navBadge.setAttribute('id', 'nav-missions-count');
+  const origGetById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) => {
+    if (id === 'view-missions') return panel;
+    if (id === 'nav-missions-count') return navBadge;
+    return origGetById(id);
+  };
+  const prevES = globalThis.EventSource;
+  globalThis.EventSource = class {
+    addEventListener() {}
+    close() {}
+  };
+  t.after(() => {
+    globalThis.EventSource = prevES;
+  });
+
+  let fetchCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    fetchCalls += 1;
+    return Response.json({ where_left_off: {}, pending_questions: [], answered_questions: [], records: [] });
+  });
+
+  const ctrl = createMissionsController({
+    el,
+    showBanner: () => {},
+    getMissions: () => [
+      { mission_id: 'mis-1', project: 'agentink', profile: 'claude', status: 'running', activity_state: 'awaiting_permission', prompt: 'One' },
+      { mission_id: 'mis-2', project: 'agentink', profile: 'agy', status: 'running', prompt: 'Two' },
+    ],
+    getExpeditions: () => [],
+    getProjects: () => [{ slug: 'agentink', name: 'AgentInk' }],
+    getProjectFilter: () => '',
+    getPendingInbox: () => [],
+    getHubStatus: () => ({ agent_launch_enabled: true }),
+    isActiveMission: (m) => m.status === 'running',
+    isWaitingMission: () => false,
+    openTimelineModal: () => {},
+  });
+
+  // Hidden panel: render() must update #nav-missions-count but skip DOM rebuild & /resume fetch.
+  ctrl.render();
+  assert.equal(navBadge.textContent, '2');
+  assert.equal(navBadge.hidden, false);
+  assert.equal(navBadge.classList.contains('has-critical'), true);
+  assert.equal($('missions-feed').children.length, 0, 'hidden #view-missions must skip feed rebuild');
+  assert.equal(fetchCalls, 0, 'hidden #view-missions must not fetch /resume');
+
+  // updateNavBadge() is exposed directly for background badge sync.
+  assert.equal(typeof ctrl.updateNavBadge, 'function');
+  navBadge.textContent = '0';
+  ctrl.updateNavBadge();
+  assert.equal(navBadge.textContent, '2');
+
+  // Becoming visible with { render: false } avoids duplicate render until caller triggers render().
+  panel.hidden = false;
+  ctrl.setVisible(true, { render: false });
+  assert.equal($('missions-feed').children.length, 0, 'setVisible(true, { render: false }) must not render twice');
+
+  ctrl.render();
+  assert.ok($('missions-feed').children.length > 0, 'visible #view-missions renders feed on demand');
+  await new Promise((r) => setImmediate(r));
+});
+
+test('setVisible(false) detaches timeline, empties #mtl-list, and resets changes visibility', async (t) => {
+  const $ = installMissionDOM(t, 'en');
+  const panel = createNode('section');
+  panel.setAttribute('id', 'view-missions');
+  panel.hidden = false;
+  const origGetById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) => (id === 'view-missions' ? panel : origGetById(id));
+
+  const streams = [];
+  const prevES = globalThis.EventSource;
+  globalThis.EventSource = class {
+    constructor(url) {
+      this.url = url;
+      this.closed = false;
+      streams.push(this);
+    }
+    addEventListener() {}
+    close() {
+      this.closed = true;
+    }
+  };
+  t.after(() => {
+    globalThis.EventSource = prevES;
+  });
+
+  let changesReads = 0;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const u = String(url);
+    if (u.includes('/activity')) {
+      return Response.json({
+        state: 'working',
+        next_after: 1,
+        has_more_before: false,
+        records: [{ seq: 1, kind: 'assistant_message', at: '2026-12-21T12:00:00Z', text: { text: 'Hello' } }],
+      });
+    }
+    if (u.includes('/changes')) {
+      changesReads += 1;
+      return Response.json({ mission_id: 'mis-1', root: '/repo', files: [], notes: [], revision: 1, open: null, finished: [] });
+    }
+    return Response.json({ where_left_off: {}, pending_questions: [], answered_questions: [] });
+  });
+
+  const ctrl = createMissionsController({
+    el,
+    showBanner: () => {},
+    getMissions: () => [{ mission_id: 'mis-1', project: 'agentink', profile: 'claude', status: 'running', prompt: 'Hello' }],
+    getExpeditions: () => [],
+    getProjects: () => [{ slug: 'agentink', name: 'AgentInk' }],
+    getProjectFilter: () => '',
+    getPendingInbox: () => [],
+    getHubStatus: () => ({ agent_launch_enabled: true }),
+    isActiveMission: () => true,
+    isWaitingMission: () => false,
+    openTimelineModal: () => {},
+  });
+
+  ctrl.bindEvents();
+  ctrl.setVisible(true);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  assert.ok($('mtl-list').children.length > 0, 'visible mission renders timeline rows');
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].closed, false);
+
+  // Switch to Changes tab, then leave Missions.
+  $('mission-tab-changes').listeners.click();
+  await new Promise((r) => setImmediate(r));
+  const readsBeforeHide = changesReads;
+
+  ctrl.setVisible(false);
+  assert.equal($('mtl-list').children.length, 0, 'setVisible(false) must empty #mtl-list');
+  assert.equal(streams[0].closed, true, 'setVisible(false) must close activity EventSource');
+
+  // Re-entering Missions re-activates the Changes tab cleanly because ui.changesFor was reset.
+  ctrl.setVisible(true);
+  await new Promise((r) => setImmediate(r));
+  assert.ok(changesReads > readsBeforeHide, 're-entering Missions must re-show Changes tab after reset');
+  ctrl.setVisible(false);
 });

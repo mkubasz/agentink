@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -33,10 +34,11 @@ var (
 
 const (
 	// MaxRecordBytes bounds one encoded line, as the hub bounds a request body.
-	MaxRecordBytes = 1 << 20
-	fileName       = "activity.jsonl"
-	dirPerm        = 0o700
-	filePerm       = 0o600
+	MaxRecordBytes    = 1 << 20
+	reverseChunkBytes = 64 << 10
+	fileName          = "activity.jsonl"
+	dirPerm           = 0o700
+	filePerm          = 0o600
 )
 
 var idRe = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
@@ -264,6 +266,206 @@ func (s *Store) Read(id string, after int64, limit int) ([]api.MissionActivity, 
 	}
 
 	return out, next, nil
+}
+
+// ReadTail returns up to limit newest records in ascending seq order and
+// reports whether an older valid record exists earlier in the file. It takes
+// no lock: the file is append-only and torn trailing lines are skipped.
+func (s *Store) ReadTail(id string, limit int) ([]api.MissionActivity, bool, error) {
+	return s.readReverse(id, false, 0, limit)
+}
+
+// ReadBefore returns up to limit records with seq < before in ascending seq
+// order and reports whether an older valid record exists earlier in the file.
+// It takes no lock: the file is append-only and torn trailing lines are skipped.
+func (s *Store) ReadBefore(id string, before int64, limit int) ([]api.MissionActivity, bool, error) {
+	return s.readReverse(id, true, before, limit)
+}
+
+func (s *Store) readReverse(id string, hasBefore bool, before int64, limit int) ([]api.MissionActivity, bool, error) {
+	p, err := s.path(id)
+	if err != nil {
+		return nil, false, err
+	}
+
+	fh, err := os.Open(p) //nolint:gosec // p is a ULID path checked under the store root
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, ErrNotFound
+	}
+
+	if err != nil {
+		return nil, false, fmt.Errorf("activitylog: open: %w", err)
+	}
+
+	defer fh.Close() //nolint:errcheck // read-only
+
+	info, err := fh.Stat()
+	if err != nil {
+		return nil, false, fmt.Errorf("activitylog: stat: %w", err)
+	}
+
+	if info.Size() == 0 || limit <= 0 || (hasBefore && before <= 1) {
+		return []api.MissionActivity{}, false, nil
+	}
+
+	rev := make([]api.MissionActivity, 0, min(limit, 64))
+	hasMore := false
+
+	err = scanReverseLines(fh, info.Size(), func(line []byte) bool {
+		if len(rev) == limit {
+			if _, ok := parseRecordBefore(line, true, rev[len(rev)-1].Seq); ok {
+				hasMore = true
+
+				return false
+			}
+
+			return true
+		}
+
+		if r, ok := parseRecordBefore(line, hasBefore, before); ok {
+			rev = append(rev, r)
+		}
+
+		return true
+	})
+	if err != nil {
+		return nil, false, err
+	}
+
+	slices.Reverse(rev)
+
+	return rev, hasMore, nil
+}
+
+func parseRecordBefore(line []byte, hasBefore bool, before int64) (api.MissionActivity, bool) {
+	if hasBefore {
+		if seq, ok := peekSeq(line); ok && seq >= before {
+			return api.MissionActivity{}, false
+		}
+	}
+
+	var r api.MissionActivity
+	if json.Unmarshal(line, &r) != nil || r.Seq <= 0 {
+		return api.MissionActivity{}, false
+	}
+
+	if hasBefore && r.Seq >= before {
+		return api.MissionActivity{}, false
+	}
+
+	return r, true
+}
+
+type reverseScanner struct {
+	carry     [][]byte
+	carryLen  int
+	oversized bool
+}
+
+func (rs *reverseScanner) reset() {
+	rs.carry = rs.carry[:0]
+	rs.carryLen = 0
+	rs.oversized = false
+}
+
+func (rs *reverseScanner) pushLeft(seg []byte) {
+	if rs.oversized || len(seg) == 0 {
+		return
+	}
+
+	if rs.carryLen+len(seg) > MaxRecordBytes+1 {
+		rs.carry = rs.carry[:0]
+		rs.carryLen = 0
+		rs.oversized = true
+
+		return
+	}
+
+	cp := make([]byte, len(seg))
+	copy(cp, seg)
+	rs.carry = append(rs.carry, cp)
+	rs.carryLen += len(cp)
+}
+
+func (rs *reverseScanner) finishLine(seg []byte) []byte {
+	if rs.oversized {
+		rs.reset()
+
+		return nil
+	}
+
+	if len(rs.carry) == 0 {
+		line := bytes.TrimSpace(seg)
+		if len(line) == 0 || len(line) > MaxRecordBytes {
+			return nil
+		}
+
+		return line
+	}
+
+	if len(seg)+rs.carryLen > MaxRecordBytes+1 {
+		rs.reset()
+
+		return nil
+	}
+
+	line := make([]byte, 0, len(seg)+rs.carryLen)
+	line = append(line, seg...)
+
+	for i := len(rs.carry) - 1; i >= 0; i-- {
+		line = append(line, rs.carry[i]...)
+	}
+
+	rs.reset()
+
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 || len(line) > MaxRecordBytes {
+		return nil
+	}
+
+	return line
+}
+
+// scanReverseLines reads fixed-size chunks backwards from size to 0 using
+// ReadAt and calls fn with each non-empty trimmed line (newest first) until
+// fn returns false or the start of the file is reached.
+func scanReverseLines(fh *os.File, size int64, fn func([]byte) bool) error {
+	var rs reverseScanner
+
+	buf := make([]byte, reverseChunkBytes)
+	offset := size
+
+	for offset > 0 {
+		chunkSize := min(offset, int64(len(buf)))
+		offset -= chunkSize
+
+		n, err := fh.ReadAt(buf[:chunkSize], offset)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return fmt.Errorf("activitylog: read: %w", err)
+		}
+
+		chunk := buf[:n]
+		for end := len(chunk); end > 0; {
+			nl := bytes.LastIndexByte(chunk[:end], '\n')
+			if nl < 0 {
+				rs.pushLeft(chunk[:end])
+
+				break
+			}
+
+			if line := rs.finishLine(chunk[nl+1 : end]); len(line) > 0 && !fn(line) {
+				return nil
+			}
+
+			end = nl
+		}
+	}
+
+	if line := rs.finishLine(nil); len(line) > 0 {
+		fn(line)
+	}
+
+	return nil
 }
 
 // seqPrefix is how every stored line starts: Seq is MissionActivity's first

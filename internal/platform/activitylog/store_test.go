@@ -1,11 +1,14 @@
 package activitylog
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -321,5 +324,275 @@ func TestReadDoesNotWaitOnAnAppend(t *testing.T) {
 		}
 	case <-time.After(time.Minute):
 		t.Fatal("Read waited on the append lock")
+	}
+}
+
+func writeActivityRecords(t *testing.T, s *Store, missionID string, recs []api.MissionActivity, tornSuffix string) string {
+	t.Helper()
+
+	p := filepath.Join(s.Root(), missionID, fileName)
+	if err := os.MkdirAll(filepath.Dir(p), dirPerm); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+
+	for _, r := range recs {
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		buf.Write(raw)
+		buf.WriteByte('\n')
+	}
+
+	buf.WriteString(tornSuffix)
+
+	if err := os.WriteFile(p, buf.Bytes(), filePerm); err != nil {
+		t.Fatal(err)
+	}
+
+	return p
+}
+
+func buildSeqRecords(missionID string, count int, largeSeqs map[int64]string) []api.MissionActivity {
+	base := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	recs := make([]api.MissionActivity, count)
+
+	for i := range count {
+		seq := int64(i + 1)
+		text := fmt.Sprintf("entry-%d", seq)
+
+		if big, ok := largeSeqs[seq]; ok {
+			text = big
+		}
+
+		recs[i] = api.MissionActivity{
+			Seq:       seq,
+			At:        base.Add(time.Duration(i) * time.Second),
+			MissionID: missionID,
+			Agent:     "claude",
+			Kind:      api.ActivityPrompt,
+			Text:      &api.ClippedText{Text: text},
+		}
+	}
+
+	return recs
+}
+
+func assertSeqRange(t *testing.T, recs []api.MissionActivity, first, last int64) {
+	t.Helper()
+
+	wantLen := int(last - first + 1)
+	if len(recs) != wantLen {
+		t.Fatalf("got %d records, want %d (seq %d..%d)", len(recs), wantLen, first, last)
+	}
+
+	for i, r := range recs {
+		wantSeq := first + int64(i)
+		if r.Seq != wantSeq {
+			t.Fatalf("recs[%d].Seq = %d, want %d", i, r.Seq, wantSeq)
+		}
+	}
+}
+
+func TestReadTailAndBefore(t *testing.T) {
+	t.Parallel()
+
+	t.Run("large file with multi-chunk lines torn tail and lock-free reads", func(t *testing.T) {
+		t.Parallel()
+		testReadTailLargeFile(t)
+	})
+
+	t.Run("exact boundary and small files", func(t *testing.T) {
+		t.Parallel()
+		testReadTailBoundaries(t)
+	})
+
+	t.Run("before reaches start and before<=1", func(t *testing.T) {
+		t.Parallel()
+		testReadBeforeStart(t)
+	})
+
+	t.Run("bad and missing ids", func(t *testing.T) {
+		t.Parallel()
+		testReadTailBadAndMissingIDs(t)
+	})
+}
+
+func runReverseNoBlock(t *testing.T, label string, fn func() ([]api.MissionActivity, bool, error)) ([]api.MissionActivity, bool) {
+	t.Helper()
+
+	type result struct {
+		recs    []api.MissionActivity
+		hasMore bool
+		err     error
+	}
+
+	done := make(chan result, 1)
+
+	go func() {
+		recs, hasMore, err := fn()
+		done <- result{recs: recs, hasMore: hasMore, err: err}
+	}()
+
+	select {
+	case res := <-done:
+		if res.err != nil {
+			t.Fatalf("%s error: %v", label, res.err)
+		}
+
+		return res.recs, res.hasMore
+	case <-time.After(time.Minute):
+		t.Fatalf("%s waited on the append lock", label)
+
+		return nil, false
+	}
+}
+
+func testReadTailLargeFile(t *testing.T) {
+	t.Helper()
+
+	s := New(t.TempDir())
+	largeTailText := strings.Repeat("T", 96<<10)
+	largeBeforeText := strings.Repeat("B", 96<<10)
+	recs := buildSeqRecords(id, 1200, map[int64]string{
+		850:  largeBeforeText,
+		1150: largeTailText,
+	})
+	writeActivityRecords(t, s, id, recs, `{"seq":1201,"kind":"to`)
+
+	f := s.acquire(id)
+	defer s.release(id, f)
+
+	tailRecs, tailMore := runReverseNoBlock(t, "ReadTail", func() ([]api.MissionActivity, bool, error) {
+		return s.ReadTail(id, 200)
+	})
+
+	assertSeqRange(t, tailRecs, 1001, 1200)
+
+	if !tailMore {
+		t.Fatal("ReadTail hasMoreBefore = false, want true")
+	}
+
+	if tailRecs[149].Text == nil || tailRecs[149].Text.Text != largeTailText {
+		t.Fatalf("large tail record at seq 1150 was corrupted")
+	}
+
+	beforeRecs, beforeMore := runReverseNoBlock(t, "ReadBefore", func() ([]api.MissionActivity, bool, error) {
+		return s.ReadBefore(id, 1001, 200)
+	})
+
+	assertSeqRange(t, beforeRecs, 801, 1000)
+
+	if !beforeMore {
+		t.Fatal("ReadBefore middle hasMoreBefore = false, want true")
+	}
+
+	if beforeRecs[49].Text == nil || beforeRecs[49].Text.Text != largeBeforeText {
+		t.Fatalf("large before record at seq 850 was corrupted")
+	}
+}
+
+func testReadTailBoundaries(t *testing.T) {
+	t.Helper()
+
+	s := New(t.TempDir())
+	writeActivityRecords(t, s, id, buildSeqRecords(id, 50, nil), "")
+
+	got, hasMore, err := s.ReadTail(id, 200)
+	if err != nil {
+		t.Fatalf("ReadTail larger than count: %v", err)
+	}
+
+	assertSeqRange(t, got, 1, 50)
+
+	if hasMore {
+		t.Fatal("ReadTail larger than count: hasMoreBefore = true, want false")
+	}
+
+	got, hasMore, err = s.ReadTail(id, 50)
+	if err != nil {
+		t.Fatalf("ReadTail exact count: %v", err)
+	}
+
+	assertSeqRange(t, got, 1, 50)
+
+	if hasMore {
+		t.Fatal("ReadTail exact count: hasMoreBefore = true, want false")
+	}
+
+	got, hasMore, err = s.ReadTail(id, 49)
+	if err != nil {
+		t.Fatalf("ReadTail count-1: %v", err)
+	}
+
+	assertSeqRange(t, got, 2, 50)
+
+	if !hasMore {
+		t.Fatal("ReadTail count-1: hasMoreBefore = false, want true")
+	}
+}
+
+func testReadBeforeStart(t *testing.T) {
+	t.Helper()
+
+	s := New(t.TempDir())
+	writeActivityRecords(t, s, id, buildSeqRecords(id, 500, nil), "")
+
+	got, hasMore, err := s.ReadBefore(id, 201, 200)
+	if err != nil {
+		t.Fatalf("ReadBefore exact start: %v", err)
+	}
+
+	assertSeqRange(t, got, 1, 200)
+
+	if hasMore {
+		t.Fatal("ReadBefore exact start: hasMoreBefore = true, want false")
+	}
+
+	got, hasMore, err = s.ReadBefore(id, 50, 200)
+	if err != nil {
+		t.Fatalf("ReadBefore partial start: %v", err)
+	}
+
+	assertSeqRange(t, got, 1, 49)
+
+	if hasMore {
+		t.Fatal("ReadBefore partial start: hasMoreBefore = true, want false")
+	}
+
+	for _, before := range []int64{1, 0, -5} {
+		got, hasMore, err = s.ReadBefore(id, before, 200)
+		if err != nil || len(got) != 0 || hasMore {
+			t.Fatalf("ReadBefore(%d) = (len=%d, hasMore=%v, err=%v), want empty, false, nil", before, len(got), hasMore, err)
+		}
+	}
+}
+
+func testReadTailBadAndMissingIDs(t *testing.T) {
+	t.Helper()
+
+	s := New(t.TempDir())
+
+	if _, _, err := s.ReadTail("../bad", 10); !errors.Is(err, ErrBadID) {
+		t.Fatalf("ReadTail bad id = %v, want ErrBadID", err)
+	}
+
+	if _, _, err := s.ReadBefore("../bad", 10, 10); !errors.Is(err, ErrBadID) {
+		t.Fatalf("ReadBefore bad id = %v, want ErrBadID", err)
+	}
+
+	if _, _, err := s.ReadTail(id, 10); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ReadTail missing = %v, want ErrNotFound", err)
+	}
+
+	if _, _, err := s.ReadBefore(id, 10, 10); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ReadBefore missing = %v, want ErrNotFound", err)
+	}
+
+	if _, _, err := s.ReadBefore(id, 1, 10); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ReadBefore missing with before=1 = %v, want ErrNotFound", err)
 	}
 }

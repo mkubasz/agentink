@@ -1788,13 +1788,20 @@ export function createMissionsController(deps) {
     slot.replaceChildren(...(panel ? [panel] : []));
   }
 
+  function updateNavBadge() {
+    renderNavBadge(buildAllRuns());
+  }
+
   function render() {
+    const all = buildAllRuns();
+    renderNavBadge(all);
+    if (document.getElementById('view-missions')?.hidden === true) {
+      return;
+    }
     syncRunsPanelState();
     syncDslAssist();
     renderHostsSlot();
-    const all = buildAllRuns();
     const scoped = scopeRunsByProject(all);
-    renderNavBadge(all);
     renderStatusTabCounters(scoped);
     renderHeaderStats(scoped);
 
@@ -2041,11 +2048,13 @@ export function createMissionsController(deps) {
     });
   }
 
-  function setVisible(visible) {
+  function setVisible(visible, opts = {}) {
     ui.visible = Boolean(visible);
     if (!ui.visible) {
       timeline?.detach();
-    } else {
+      if (changes?.isVisible()) changes.hide();
+      ui.changesFor = '';
+    } else if (opts.render !== false) {
       render();
     }
   }
@@ -2132,6 +2141,7 @@ export function createMissionsController(deps) {
   return {
     bindEvents,
     render,
+    updateNavBadge,
     setVisible,
     selectRun,
     insertIntoChat,
