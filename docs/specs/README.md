@@ -135,3 +135,7 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
   newest missions of each CLI with what git says changed, never only the events
   the code already matches (INK-17 read "claude 45/45" over `Write` and `Edit`
   while new Claude missions wrote through `Bash`).
+- In `mode: subagents`, keep `flow.sh`, Obsidian vault updates, `agentink-cli check run` /
+  `spec move`, and `mise`-shimmed host tool invocations in the orchestrating session (or
+  pass explicit per-command `PATH`), because sandboxed subagents cannot access the vault
+  or host shims outside the workspace (INK-72).

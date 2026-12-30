@@ -196,7 +196,11 @@ func (f *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
 	f.delays = append(f.delays, d)
 	f.mu.Unlock()
 
-	f.asked <- d
+	select {
+	case f.asked <- d:
+	case <-ctx.Done():
+		return ctx.Err() //nolint:wrapcheck // test double
+	}
 
 	if f.auto {
 		return ctx.Err() //nolint:wrapcheck // test double

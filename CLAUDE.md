@@ -88,7 +88,11 @@
   `.bin/desktop/agentink-tauri`) shells stay in the tree with their `just` recipes, but are
   built on request only: never call `gpui-build` or `tauri-build` from an aggregate
   recipe, a dependency or an automatic rebuild, and never rebuild them after a change
-  unless the owner names them.
+  unless the owner names them. In `desktop/wails` (Wails v3.2.0), `uiserver` serves the
+  panel without the Wails JS runtime bundle, so `window.ExecJS` queues into `w.pendingJS`
+  forever until `window.HandleMessage("wails:runtime:ready")` runs once;
+  `*application.WebviewWindow` also has no `URL()` getter, so check the pinned Wails v3
+  module before planning method signatures and put URL guards inside the injected JS (INK-72).
 - **Release artifacts (ADR 0056):** `.artifacts/` has a fixed set of folders, defined once in
   `installer/common/layout.sh` and read by the `justfile` and the installer scripts: `bin/<platform>`
   (plain binaries) and `release/<platform>` (packages, `install.sh`, `SHA256SUMS`), with `<platform>` one of
@@ -118,6 +122,10 @@
 - **Gate:** `just gate` (test, lint, provenance, shell-crosscheck, flow-test) before Developer Review Round 1
   and every commit (so reviewer rounds spend budget on logic/UX bugs, not
   `golangci-lint` noise); `just e2e` at the end of every phase (ADR 0009).
+  When adding or changing any exported field in `internal/platform/api/*.go`, run
+  `go test ./internal/platform/api -update-types` to update
+  `internal/platform/api/testdata/types.golden.json` before review, because
+  `TestTypes_Golden` fails `just gate` on wire-JSON drift (INK-72).
 - **Git remotes:** push only to `origin` (`gitlab.com/aispiritlabsforge/agentink`).
   Never push to `public` (GitHub) or `upstream`, and never add a push target
   to another remote, not even for a branch, a tag or a force push.
