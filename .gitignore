@@ -1,5 +1,6 @@
 # binaries and build output
 /.bin/
+/bin/
 /.artifacts/
 /agentinkd
 /agentink-cli
