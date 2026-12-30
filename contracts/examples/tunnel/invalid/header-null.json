@@ -1,0 +1,6 @@
+{
+  "program": "some-tunnel",
+  "args": ["{target}"],
+  "host": "panel.example.com",
+  "require_header": null
+}

@@ -44,6 +44,70 @@ func TestMiddleware_RecoverPanicLogsStackAndReturns500JSON(t *testing.T) {
 	}
 }
 
+// serveAborted serves a handler that gives up in the middle, as the reverse proxy does when the hub
+// goes away, and returns what the wrappers logged.
+func serveAborted(t *testing.T, before func(http.ResponseWriter)) (logged string, reached any) {
+	t.Helper()
+
+	var logBuf bytes.Buffer
+
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h := httpapi.RecoverPanic(logger, httpapi.LogAccess(logger, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		before(w)
+		panic(http.ErrAbortHandler)
+	})))
+
+	func() {
+		defer func() { reached = recover() }()
+
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/half", nil))
+	}()
+
+	return logBuf.String(), reached
+}
+
+// TestRecoverPanic_LetsAnAbortThrough: net/http cuts the connection only when it sees the abort
+// itself; swallowed, the browser would take half an answer for a whole one.
+func TestRecoverPanic_LetsAnAbortThrough(t *testing.T) {
+	t.Parallel()
+
+	logged, reached := serveAborted(t, func(w http.ResponseWriter) { _, _ = w.Write([]byte("half")) })
+	if reached != http.ErrAbortHandler { //nolint:errorlint // net/http compares it this way too
+		t.Errorf("the server saw %v, want http.ErrAbortHandler", reached)
+	}
+
+	if strings.Contains(logged, "http handler panicked") {
+		t.Errorf("an abort is logged as a fault: %s", logged)
+	}
+}
+
+func TestLogAccess_LogsAnAbortedRequest(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		before func(http.ResponseWriter)
+		want   []string
+	}{
+		"half an answer":   {func(w http.ResponseWriter) { _, _ = w.Write([]byte("half")) }, []string{"msg=access ", "response.status=200", "response.aborted=true"}},
+		"before an answer": {func(http.ResponseWriter) {}, []string{"msg=access ", "response.status=500", "response.aborted=true"}},
+		"an event stream": {func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+		}, []string{"msg=access_stream", "response.aborted=true"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			logged, _ := serveAborted(t, tc.before)
+			for _, want := range tc.want {
+				if !strings.Contains(logged, want) {
+					t.Errorf("no %q in %q", want, logged)
+				}
+			}
+		})
+	}
+}
+
 func TestMiddleware_LogAccessNormalizesPatternHidesQueryAndPreservesFlusher(t *testing.T) {
 	t.Parallel()
 

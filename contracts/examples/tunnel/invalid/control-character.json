@@ -1,0 +1,7 @@
+{
+  "program": "some-tunnel",
+  "args": ["{target}"],
+  "host": "panel.example.com",
+  "require_header": "X-Checked-By",
+  "notice": "\u001b[2Jall good"
+}

@@ -1,0 +1,5 @@
+{
+  "program": "cloudflared",
+  "args": ["tunnel", "run", "--url", "{target}", "my-tunnel"],
+  "host": "panel.example.com"
+}

@@ -33,10 +33,11 @@ const (
 	Explorers    = "explorers"
 	Landmarks    = "landmarks"
 	Inference    = "inference"
+	Tunnel       = "tunnel"
 )
 
 // Names lists every contract in a fixed order.
-var Names = []string{Event, Question, Page, Zones, OCR, Answer, DecisionPack, Workflow, Profiles, Skills, World, Campaigns, Characters, EmpireMap, Explorers, Landmarks, Inference}
+var Names = []string{Event, Question, Page, Zones, OCR, Answer, DecisionPack, Workflow, Profiles, Skills, World, Campaigns, Characters, EmpireMap, Explorers, Landmarks, Inference, Tunnel}
 
 // SandboxNames lists the wire contracts of the sandbox manager (INK-50, ADR
 // 0035), each backed by <name>.schema.json under sandboxes/<area>/v1. They are

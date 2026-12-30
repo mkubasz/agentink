@@ -61,6 +61,16 @@ let es = null;
 let currentStatus = 'connecting';
 let sseUrl = '/v1/events';
 
+// After an answer other than 200 (a hub that is down, a session that ended) the browser gives up
+// on the stream; the next one is opened here, each time after twice the wait. Same delays as in
+// realtime.js.
+const REOPEN_MS = 5000;
+const REOPEN_MAX_MS = 60_000;
+const CLOSED = 2; // EventSource.CLOSED
+/** @type {ReturnType<typeof setTimeout> | null} */
+let reopenTimer = null;
+let reopenMs = REOPEN_MS;
+
 /** @param {unknown} payload */
 function broadcast(payload) {
   for (const port of ports) {
@@ -82,30 +92,41 @@ function ensureSource(url) {
   if (url && url !== sseUrl && es) {
     es.close();
     es = null;
+    currentStatus = 'connecting';
   }
   if (url) {
     sseUrl = url;
   }
-  if (es) return;
+  if (!es) openSource();
+}
 
-  currentStatus = 'connecting';
-  es = new EventSource(sseUrl);
-  es.onopen = () => {
+function openSource() {
+  clearTimeout(reopenTimer);
+  const source = new EventSource(sseUrl);
+  es = source;
+  source.onopen = () => {
+    reopenMs = REOPEN_MS;
     setStatus('live');
   };
-  es.onerror = () => {
+  source.onerror = () => {
     setStatus('reconnecting');
+    if (source.readyState === CLOSED) {
+      es = null;
+      reopenTimer = setTimeout(openSource, reopenMs);
+      reopenMs = Math.min(reopenMs * 2, REOPEN_MAX_MS);
+    }
   };
   for (const type of EVENT_TYPES) {
-    es.addEventListener(type, (event) => {
+    source.addEventListener(type, (event) => {
       broadcast({ kind: 'event', type, data: event.data ?? '' });
     });
   }
 }
 
 function maybeCloseSource() {
-  if (ports.size === 0 && es) {
-    es.close();
+  if (ports.size === 0) {
+    clearTimeout(reopenTimer);
+    es?.close();
     es = null;
     currentStatus = 'connecting';
   }

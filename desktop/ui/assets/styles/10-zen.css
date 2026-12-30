@@ -67,7 +67,7 @@ body.is-zen-mode .app-workspace > .shell {
 }
 
 /* Float status banner inside Zen Mode so it never pushes the layout or causes double scroll */
-body.is-zen-mode #status-banner {
+body.is-zen-mode :is(#status-banner, #sign-in-banner) {
   position: fixed;
   top: calc(var(--topbar-h, 44px) + 10px);
   right: 16px;
@@ -81,9 +81,14 @@ body.is-zen-mode #status-banner {
 }
 
 @media (min-width: 1080px) {
-  body.is-zen-mode .app-workspace.is-steward-open #status-banner {
+  body.is-zen-mode .app-workspace.is-steward-open :is(#status-banner, #sign-in-banner) {
     right: calc(var(--steward-w) + 16px);
   }
+}
+
+/* The offer to sign in again keeps the top place; a message goes below it. */
+body.is-zen-mode #sign-in-banner:not([hidden]) + #status-banner {
+  top: calc(var(--topbar-h, 44px) + 68px);
 }
 
 /* Top-bar Zen entry button in Full Panel */

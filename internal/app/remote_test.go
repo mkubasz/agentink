@@ -241,3 +241,27 @@ func TestRemoteHandler_BlocksHostFSRoutes(t *testing.T) {
 		}
 	}
 }
+
+// TestApp_RemoteStatusSaysLaunchIsOff: the remote listener refuses a launch, so a remote panel must
+// not offer one.
+func TestApp_RemoteStatusSaysLaunchIsOff(t *testing.T) {
+	t.Parallel()
+
+	a, token := remoteHub(t, config.Config{EnableAgentLaunch: true})
+
+	local := httptest.NewRecorder()
+	a.Handler().ServeHTTP(local, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix/v1/status", http.NoBody))
+
+	for name, tc := range map[string]struct {
+		rec  *httptest.ResponseRecorder
+		want bool
+	}{
+		"local":  {local, true},
+		"remote": {remoteDo(t, a.RemoteHandler(), http.MethodGet, "/v1/status", token, ""), false},
+	} {
+		var status api.Status
+		if err := json.Unmarshal(tc.rec.Body.Bytes(), &status); err != nil || status.AgentLaunchEnabled != tc.want {
+			t.Errorf("%s status: agent_launch_enabled = %t (%v), want %t", name, status.AgentLaunchEnabled, err, tc.want)
+		}
+	}
+}

@@ -29,8 +29,11 @@ func IsRemote(r *http.Request) bool {
 }
 
 // RemoteDevice returns the device that Bearer authenticated for the request.
-func RemoteDevice(r *http.Request) (api.Device, bool) {
-	d, ok := r.Context().Value(remoteKey{}).(api.Device)
+func RemoteDevice(r *http.Request) (api.Device, bool) { return RemoteDeviceOf(r.Context()) }
+
+// RemoteDeviceOf is RemoteDevice for code that has only the context of the request.
+func RemoteDeviceOf(ctx context.Context) (api.Device, bool) {
+	d, ok := ctx.Value(remoteKey{}).(api.Device)
 
 	return d, ok
 }

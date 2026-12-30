@@ -1,0 +1,13 @@
+#!/bin/sh
+# A stand-in for the tailscale command line. Like the real one, it answers null before the first session and {} after
+# it; the rehearsal makes the folder that remembers it.
+served=$HOME/.standin/served
+case "$1 $2" in
+  "serve status") if [ -f "$served" ]; then echo '{}'; else echo null; fi ;;
+  status*) printf '%s\n' '{"BackendState":"Running","Self":{"DNSName":"Mac.tail1234.ts.net."}}' ;;
+  serve*)
+    trap 'echo stopped; exit 0' INT
+    [ ! -d "$HOME/.standin" ] || : >"$served"
+    echo "serving $*"
+    while kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done ;;
+esac

@@ -17,6 +17,7 @@ import (
 	"github.com/mkubasz/agentink/internal/inbox/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
 // Validation and state errors returned by Handle.
@@ -52,8 +53,15 @@ func New(bus Publisher, questions *domain.Questions, now func() time.Time) *Hand
 }
 
 type browserSource struct {
-	Kind  string `json:"kind"`
-	Actor string `json:"actor,omitempty"`
+	Kind   string `json:"kind"`
+	Actor  string `json:"actor,omitempty"`
+	Device string `json:"device,omitempty"` // the remote client device, from its token
+}
+
+func sourceOf(ctx context.Context, actor string) browserSource {
+	device, _ := httpapi.RemoteDeviceOf(ctx)
+
+	return browserSource{Kind: "browser", Actor: actor, Device: device.Name}
 }
 
 type browserAnswer struct {
@@ -115,7 +123,7 @@ func (h *Handler) Handle(ctx context.Context, id string, req api.ConfirmAnswerRe
 		QuestionID:  id,
 		QuestionRev: req.QuestionRev,
 		Status:      "confirmed",
-		Source:      browserSource{Kind: "browser", Actor: actor},
+		Source:      sourceOf(ctx, actor),
 		Fields:      normalizeFields(req.Fields),
 		Words:       words,
 		ConfirmedAt: now.Format("2006-01-02T15:04:05.000Z"),
@@ -157,7 +165,7 @@ func (h *Handler) emitRejected(ctx context.Context, q api.Question, gotRev int, 
 		QuestionRev: gotRev,
 		Status:      "rejected",
 		Reason:      fmt.Sprintf("stale question_rev %d (current %d)", gotRev, q.Rev),
-		Source:      browserSource{Kind: "browser", Actor: actor},
+		Source:      sourceOf(ctx, actor),
 		Fields:      map[string]api.AnswerField{},
 	}
 

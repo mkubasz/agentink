@@ -45,6 +45,23 @@ func LoopbackGuard(next http.Handler) http.Handler {
 // of browser mutations. Loopback names stay allowed. Use it only behind a
 // reverse proxy that authenticates users (ADR 0027).
 func HostGuard(allowedHosts []string, next http.Handler) http.Handler {
+	return SameOriginGuard(allowedHosts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isMutationMethod(r.Method) {
+			if err := checkJSONContentType(r); err != nil {
+				WriteError(w, http.StatusUnsupportedMediaType, err)
+
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	}))
+}
+
+// SameOriginGuard is HostGuard without the JSON rule: the Host must be loopback or allowed, and
+// a mutation must come from the same origin. It is for a plain HTML form, such as the tablet
+// gateway's sign-in page (ADR 0079); everything else wants HostGuard.
+func SameOriginGuard(allowedHosts []string, next http.Handler) http.Handler {
 	allowed := newHostSet(allowedHosts)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,12 +74,6 @@ func HostGuard(allowedHosts []string, next http.Handler) http.Handler {
 		if isMutationMethod(r.Method) {
 			if err := checkCrossOrigin(r, allowed); err != nil {
 				WriteError(w, http.StatusForbidden, err)
-
-				return
-			}
-
-			if err := checkJSONContentType(r); err != nil {
-				WriteError(w, http.StatusUnsupportedMediaType, err)
 
 				return
 			}

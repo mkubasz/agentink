@@ -1,6 +1,7 @@
 import { transitionView } from '/assets/core/dom.js';
 import { createViewScheduler } from '/assets/core/view-scheduler.js';
 import { createTabSync } from '/assets/core/http.js';
+import { offerSignIn, signInOffered } from '/assets/core/sign-in-again.js';
 import { formatHubError } from '/assets/core/hub-errors.js';
 import { line } from '/assets/core/plain-text.js';
 import { createRealtimeClient } from '/assets/core/realtime.js';
@@ -436,6 +437,7 @@ async function apiFetch(path, options = {}) {
   }
   const signal = rest.signal ?? AbortSignal.timeout(timeoutMs ?? 10_000);
   const res = await fetch(path, { ...rest, headers, signal });
+  offerSignIn(res);
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     let body = null;
@@ -1416,6 +1418,7 @@ function wireSSE() {
       badge.textContent = labels[next] || next;
     },
     onResync: (reason) => {
+      if (reason === 'fallback' && signInOffered()) return;
       refreshReviews();
       if (reason === 'reconnect' || reason === 'online') {
         scheduleRefresh();

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 import { createSignal, createStore, deferred, groupBy } from '../assets/core/store.js';
 import { ApiError, apiRequest, buildRequestSignal, createTabSync } from '../assets/core/http.js';
@@ -338,4 +339,173 @@ test('core/realtime: SharedWorker multiplexes events and disconnects cleanly on 
   client.close();
   assert.deepEqual(posted.at(-1), { kind: 'disconnect' });
   assert.equal(portRef.closed, true);
+});
+
+// A browser gives up on an event stream for good after any answer but 200 (a hub that is down, a
+// session that ended), so the panel has to open the next one itself.
+function closableSources(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const opened = [];
+  class ClosableSource {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 0;
+      opened.push(this);
+    }
+    addEventListener() {}
+    close() { this.readyState = 2; }
+    open() { this.readyState = 1; this.onopen(); }
+    refused() { this.readyState = 2; this.onerror(); }
+    dropped() { this.readyState = 0; this.onerror(); }
+  }
+  return { opened, ClosableSource };
+}
+
+test('core/realtime: a stream the browser gave up on is opened again until it is live', (t) => {
+  const { opened, ClosableSource } = closableSources(t);
+  const statuses = [];
+  const resyncs = [];
+  const client = createRealtimeClient({
+    SharedWorkerImpl: null,
+    EventSourceImpl: ClosableSource,
+    fallbackIntervalMs: 0,
+    onStatus: (s) => statuses.push(s),
+    onResync: (r) => resyncs.push(r),
+  });
+
+  opened[0].open();
+  opened[0].dropped();
+  t.mock.timers.tick(60_000);
+  assert.equal(opened.length, 1, 'the browser itself reconnects after a network error');
+
+  opened[0].refused();
+  t.mock.timers.tick(5000);
+  opened[1].refused();
+  t.mock.timers.tick(10_000);
+  assert.equal(opened.length, 3);
+  assert.ok(!statuses.includes('connecting'));
+
+  opened[2].open();
+  assert.equal(client.getStatus(), 'live');
+  assert.deepEqual(resyncs, ['reconnect']);
+
+  opened[2].refused();
+  client.close();
+  t.mock.timers.tick(60_000);
+  assert.equal(opened.length, 3, 'a closed client opens nothing');
+});
+
+// How often a stream that is refused every time is opened, and whether a good one starts that over.
+function assertBacksOff(t, opened) {
+  const waits = () => {
+    const seconds = [];
+    for (let n = 0; n < 6; n += 1) {
+      const before = opened.length;
+      opened.at(-1).refused();
+      let waited = 0;
+      while (opened.length === before && waited < 600) {
+        t.mock.timers.tick(1000);
+        waited += 1;
+      }
+      seconds.push(waited);
+    }
+    return seconds;
+  };
+  assert.deepEqual(waits(), [5, 10, 20, 40, 60, 60]);
+  opened.at(-1).open();
+  assert.deepEqual(waits(), [5, 10, 20, 40, 60, 60]);
+}
+
+test('core/realtime: a stream that stays refused is tried less and less often', (t) => {
+  const { opened, ClosableSource } = closableSources(t);
+  const client = createRealtimeClient({
+    SharedWorkerImpl: null, EventSourceImpl: ClosableSource, fallbackIntervalMs: 0,
+  });
+  assertBacksOff(t, opened);
+  client.close();
+});
+
+test('core/realtime: a panel opened while the hub is down loads once the stream is live', (t) => {
+  const { opened, ClosableSource } = closableSources(t);
+  const directResyncs = [];
+  const direct = createRealtimeClient({
+    SharedWorkerImpl: null,
+    EventSourceImpl: ClosableSource,
+    fallbackIntervalMs: 0,
+    onResync: (r) => directResyncs.push(r),
+  });
+  opened[0].refused();
+  t.mock.timers.tick(5000);
+  opened[1].open();
+  assert.deepEqual(directResyncs, ['reconnect']);
+  direct.close();
+
+  const port = { start() {}, close() {}, postMessage() {} };
+  const workerResyncs = [];
+  const worker = createRealtimeClient({
+    SharedWorkerImpl: class { constructor() { this.port = port; } },
+    EventSourceImpl: ClosableSource,
+    fallbackIntervalMs: 0,
+    onResync: (r) => workerResyncs.push(r),
+  });
+  for (const status of ['connecting', 'reconnecting', 'live']) {
+    port.onmessage({ data: { kind: 'status', status } });
+  }
+  assert.deepEqual(workerResyncs, ['reconnect']);
+  worker.close();
+});
+
+// Loads the worker from its text, so that each test gets its own module state; tab opens a panel.
+async function loadWorker(t, ClosableSource) {
+  globalThis.self = globalThis;
+  globalThis.EventSource = ClosableSource;
+  t.after(() => {
+    delete globalThis.self;
+    delete globalThis.EventSource;
+    delete globalThis.onconnect;
+  });
+  const src = await readFile(new URL('../assets/core/sse-worker.js', import.meta.url), 'utf8');
+  await import(`data:text/javascript,${encodeURIComponent(`${src}\n// ${t.name}`)}`);
+
+  return () => {
+    const heard = [];
+    const port = { start() {}, close() {}, postMessage: (m) => heard.push(m.status) };
+    globalThis.onconnect({ ports: [port] });
+    return { heard, port };
+  };
+}
+
+test('core/sse-worker: a stream that stays refused is tried less and less often', async (t) => {
+  const { opened, ClosableSource } = closableSources(t);
+  const tab = await loadWorker(t, ClosableSource);
+  const { port } = tab();
+  assertBacksOff(t, opened);
+  port.onmessage({ data: { kind: 'disconnect' } });
+});
+
+test('core/sse-worker: a stream the browser gave up on is opened again until it is live', async (t) => {
+  const { opened, ClosableSource } = closableSources(t);
+  const tab = await loadWorker(t, ClosableSource);
+
+  const first = tab();
+  opened[0].open();
+  opened[0].refused();
+  t.mock.timers.tick(5000);
+  assert.equal(opened.length, 2);
+  opened[1].open();
+  assert.deepEqual(first.heard, ['connecting', 'live', 'reconnecting', 'live']);
+
+  // A new tab does not wait for the timer, and the timer does not open a second stream after it.
+  opened[1].refused();
+  const second = tab();
+  assert.equal(opened.length, 3);
+  t.mock.timers.tick(60_000);
+  assert.equal(opened.length, 3);
+
+  // Nobody is left to listen.
+  opened[2].refused();
+  first.port.onmessage({ data: { kind: 'disconnect' } });
+  second.port.onmessage({ data: { kind: 'disconnect' } });
+  t.mock.timers.tick(60_000);
+  assert.equal(opened.length, 3);
 });

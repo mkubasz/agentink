@@ -1,0 +1,7 @@
+{
+  "program": "cloudflared",
+  "args": ["tunnel", "--no-autoupdate", "--config", "/dev/null", "run", "--url", "{target}", "<your tunnel>"],
+  "host": "<your host name>",
+  "require_header": "Cf-Access-Jwt-Assertion",
+  "notice": "needs `cloudflared tunnel login`, a DNS route and a Cloudflare Access policy on the host name; Cloudflare can read the traffic; a line about an empty configuration file is expected"
+}

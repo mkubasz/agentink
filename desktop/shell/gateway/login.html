@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>AgentInk — sign in</title>
+  <link rel="stylesheet" href="/login.css">
+</head>
+<body>
+  <main>
+    <h1>AgentInk</h1>
+    {{if .SignedIn}}
+    <p>This browser is signed in.</p>
+    <p><a href="/">Open the panel</a></p>
+    <form method="post" action="/logout"><button type="submit">Sign out</button></form>
+    {{else}}
+    {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+    <form method="post" action="/login">
+      <input type="text" name="username" value="agentink" autocomplete="username" readonly hidden>
+      <label for="token">Device token</label>
+      <input id="token" name="token" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required autofocus>
+      <button type="submit">Sign in</button>
+    </form>
+    <p class="hint">Make a token on the hub's computer: <code>agentink-cli device add tablet --kind client</code></p>
+    {{end}}
+  </main>
+</body>
+</html>

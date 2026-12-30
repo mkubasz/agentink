@@ -69,7 +69,7 @@ func TestRun_ServesUIAndProxiesToHub(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- run(ctx, []string{"--listen", "127.0.0.1:0", "--hub", hub.URL}, &out)
+		done <- run(ctx, []string{flagListen, anyPort, flagHub, hub.URL}, &out)
 	}()
 
 	var panelURL string

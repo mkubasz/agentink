@@ -78,7 +78,8 @@ func (rc *responseCapture) Unwrap() http.ResponseWriter {
 }
 
 // RecoverPanic catches panics from next, logs the stack trace with slog, and
-// writes a 500 JSON error if headers have not been written yet.
+// writes a 500 JSON error if headers have not been written yet. http.ErrAbortHandler goes on to
+// net/http, which cuts the connection so that the client sees the answer is not whole.
 func RecoverPanic(logger *slog.Logger, next http.Handler) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -89,6 +90,10 @@ func RecoverPanic(logger *slog.Logger, next http.Handler) http.Handler {
 
 		defer func() {
 			if rec := recover(); rec != nil {
+				if err, ok := rec.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(rec)
+				}
+
 				logger.Error("http handler panicked",
 					slog.String("method", r.Method),
 					slog.String("path", normalizedPattern(r)),
@@ -107,7 +112,8 @@ func RecoverPanic(logger *slog.Logger, next http.Handler) http.Handler {
 }
 
 // LogAccess logs structured HTTP request/response metadata using the normalized
-// route pattern (r.Pattern) without logging query strings, headers, or bodies.
+// route pattern (r.Pattern) without logging query strings, headers, or bodies. A
+// request whose handler panics is logged too, with response.aborted.
 func LogAccess(logger *slog.Logger, next http.Handler) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -117,45 +123,57 @@ func LogAccess(logger *slog.Logger, next http.Handler) http.Handler {
 		start := time.Now()
 		capW := &responseCapture{ResponseWriter: w, status: http.StatusOK}
 
+		finished := false
+
+		defer func() { logRequest(logger, r, capW, start, !finished) }()
+
 		next.ServeHTTP(capW, r)
 
-		path := normalizedPattern(r)
-		reqGroup := slog.Group("request",
-			slog.String("method", r.Method),
-			slog.String("path", path),
-		)
-
-		if capW.isSSE() {
-			ttfb := time.Since(start)
-			if !capW.firstByteAt.IsZero() {
-				ttfb = capW.firstByteAt.Sub(start)
-			}
-
-			respGroup := slog.Group("response",
-				slog.Int("status", capW.status),
-				slog.Int64("size", capW.written),
-				slog.Int64("ttfb_ms", ttfb.Milliseconds()),
-				slog.Int64("stream_duration_ms", time.Since(start).Milliseconds()),
-			)
-			logger.Debug("access_stream", reqGroup, respGroup)
-
-			return
-		}
-
-		respGroup := slog.Group("response",
-			slog.Int("status", capW.status),
-			slog.Int64("size", capW.written),
-			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
-		)
-
-		if strings.HasPrefix(path, "/healthz/") {
-			logger.Debug("access", reqGroup, respGroup)
-
-			return
-		}
-
-		logger.Info("access", reqGroup, respGroup)
+		finished = true
 	})
+}
+
+func logRequest(logger *slog.Logger, r *http.Request, capW *responseCapture, start time.Time, aborted bool) {
+	path := normalizedPattern(r)
+	reqGroup := slog.Group("request",
+		slog.String("method", r.Method),
+		slog.String("path", path),
+	)
+
+	status := capW.status
+	if aborted && !capW.wroteHeader {
+		status = http.StatusInternalServerError
+	}
+
+	response := []any{slog.Int("status", status), slog.Int64("size", capW.written)}
+	if aborted {
+		response = append(response, slog.Bool("aborted", true))
+	}
+
+	if capW.isSSE() {
+		ttfb := time.Since(start)
+		if !capW.firstByteAt.IsZero() {
+			ttfb = capW.firstByteAt.Sub(start)
+		}
+
+		response = append(response,
+			slog.Int64("ttfb_ms", ttfb.Milliseconds()),
+			slog.Int64("stream_duration_ms", time.Since(start).Milliseconds()),
+		)
+		logger.Debug("access_stream", reqGroup, slog.Group("response", response...))
+
+		return
+	}
+
+	response = append(response, slog.Int64("duration_ms", time.Since(start).Milliseconds()))
+
+	if strings.HasPrefix(path, "/healthz/") {
+		logger.Debug("access", reqGroup, slog.Group("response", response...))
+
+		return
+	}
+
+	logger.Info("access", reqGroup, slog.Group("response", response...))
 }
 
 func normalizedPattern(r *http.Request) string {

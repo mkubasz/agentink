@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/tunnel.schema.json",
+  "title": "Tunnel",
+  "description": "One tunnel the owner defines (<data>/instance/tunnels/<id>.json): the program that publishes the tablet gateway. Read by agentink-web --tunnel <id>. No text may hold a control character; a text that is <...> as a whole is a blank the owner still has to fill in, and is refused at the start.",
+  "type": "object",
+  "required": [
+    "program",
+    "args",
+    "host",
+    "require_header"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "program": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$",
+      "description": "A name on PATH or an absolute path."
+    },
+    "args": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$"
+      },
+      "description": "Passed as they are, without a shell. {target} is the gateway's URL, {port} its port on 127.0.0.1 (refused when the gateway listens on another address), {host} the public host name without a port. Braces around lower-case letters only are always a placeholder: any other word there is an error, and there is no escape. Every other brace stays as typed. One of {target} and {port} is required."
+    },
+    "host": {
+      "description": "The public host name, or how to ask the program for it.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260,
+          "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$",
+          "description": "A host name, with :port when the public port is not 443."
+        },
+        {
+          "type": "object",
+          "required": [
+            "args",
+            "json"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$"
+              },
+              "description": "Arguments that make the same program print JSON and end; no placeholders."
+            },
+            "json": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^[^.]+(\\.[^.]+)*$",
+              "description": "Object keys that lead to the host name, joined with dots; arrays are not supported."
+            }
+          }
+        }
+      ]
+    },
+    "require_header": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "description": "A header that only the vendor's own check of the visitor adds. The gateway refuses every request without it. The value is not checked. Names that browsers and proxies send by themselves are refused at the start, for example Authorization, Via, Content-*, If-*, X-Forwarded-* and every name that ends in -IP."
+    },
+    "notice": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$",
+      "description": "Printed as a note from this file, at the start and with an error of the program."
+    }
+  }
+}

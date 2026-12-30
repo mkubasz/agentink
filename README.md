@@ -294,7 +294,7 @@ lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
 | --- | --- |
 | `agentinkd` | the hub daemon (HTTP API, event log, missions, sandboxes); systemd unit `agentinkd.service` |
 | `agentink-cli` | the command-line client and agent hooks |
-| `agentink-web` | the web application for Kubernetes only (`deploy/k8s`): `agentinkd` serves the panel to a browser with WebGPU; no local package ([ADR 0046](docs/adr/0046-agentink-web-is-the-kubernetes-web-application.md)) |
+| `agentink-web` | the panel for a browser: on this machine at `127.0.0.1:8090` or on a tablet through a tunnel you define with `--tunnel <id>` ([remote access](docs/architecture/remote-access.md)); no local package |
 | `agentink-tauri` | desktop shell on Tauri (`desktop/tauri`) |
 | `agentink` | the default desktop application, on Wails (`desktop/wails`); built to `.bin/desktop/agentink` ([ADR 0055](docs/adr/0055-wails-is-the-default-desktop-application.md)) |
 | `agentink-gpui` | desktop shell on GPUI (`desktop/gpui`), built on request to `.bin/desktop/agentink-gpui` |

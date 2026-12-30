@@ -89,6 +89,9 @@ func (i Instance) BackupSettings() string { return filepath.Join(i.dir, "backup.
 // BackupHistory is instance/backup-history.jsonl, one line per backup run (ADR 0051).
 func (i Instance) BackupHistory() string { return filepath.Join(i.dir, "backup-history.jsonl") }
 
+// Tunnels is instance/tunnels, one <id>.json per tunnel the owner defined (INK-75, ADR 0079).
+func (i Instance) Tunnels() string { return filepath.Join(i.dir, "tunnels") }
+
 // Entries maps each old top-level name of the data directory that moves to the
 // instance to its new path. It is the resolver's side of the migration inventory.
 func (i Instance) Entries() map[string]string {

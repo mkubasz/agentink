@@ -1,0 +1,15 @@
+#!/bin/sh
+# A program no code knows. It prints what a definition asks it for, or serves.
+json='{"public":{"name":"Panel.example.com.","url":"https://panel.example.com","names":["panel.example.com"],"port":8443}}'
+long=$(printf '%5000s' '' | tr ' ' x)
+case "$1" in
+  json) printf '%s\n' "$json" ;;
+  long) printf '{"public":{"long":"%s"}}\n' "$long" ;;
+  flood) head -c 9000000 /dev/zero | tr '\0' ' ' ;;
+  json-and-error) printf '%s\n' "$json"; exit 1 ;;
+  text) printf 'not json\n'; printf '\033[2J\033[31mlog in\033[0m first\n' >&2; exit 1 ;;
+  *)
+    trap 'echo stopped; exit 0' INT
+    echo "serving $*"
+    while kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done ;;
+esac

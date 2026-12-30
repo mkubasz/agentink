@@ -760,7 +760,7 @@ func (a *App) status(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, api.Status{
 		Version: a.version, DataDir: a.cfg.DataDir, Render: a.render, WebDAV: a.webdavURL,
 		HTTP: a.httpURL, Projects: len(rt.registry.List()), OpenQuestions: rt.inbox.Open(),
-		AgentLaunchEnabled: a.cfg.EnableAgentLaunch,
+		AgentLaunchEnabled: a.cfg.EnableAgentLaunch && !httpapi.IsRemote(r),
 		MaxActiveMissions:  a.maxActiveMissions(),
 		AgentProfiles:      summaries,
 	})

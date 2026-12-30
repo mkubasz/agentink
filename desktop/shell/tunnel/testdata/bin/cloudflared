@@ -1,0 +1,5 @@
+#!/bin/sh
+# A stand-in for cloudflared that serves until it is interrupted.
+trap 'echo stopped; exit 0' INT
+echo "serving $*"
+while kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done

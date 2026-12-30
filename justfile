@@ -168,6 +168,13 @@ install: build
 web-run listen="127.0.0.1:8090" hub=improve_hub: build
     ./.bin/web/agentink-web --listen "{{listen}}" --hub "{{hub}}"
 
+# Publish the tablet gateway through the tunnel defined in <data>/instance/tunnels/<id>.json: `just tablet-run <id>`.
+# The hub must run with --remote-listen 127.0.0.1:11976 (docs/architecture/remote-access.md). It does not build,
+# because that would overwrite the binaries a running hub was started from.
+tablet-run id *args:
+    @test -x .bin/web/agentink-web || { echo "tablet-run: .bin/web/agentink-web is missing; run: just build" >&2; exit 1; }
+    ./.bin/web/agentink-web --tunnel "{{id}}" {{args}}
+
 # Go tests, Python test suites (worker + the Scout lab template), and native Node ESM web tests.
 test:
     {{go}} test ./... -count=1
@@ -745,6 +752,10 @@ qa-checks port="18093": build
     echo "- $(date '+%Y-%m-%d %H:%M') — gate red: G2, G3" >> docs/specs/SHP-19-door-that-opens.md
     echo "SHP-21 is at http://127.0.0.1:{{port}}/ ; its code is $shop/hours.txt ; Ctrl-C ends and removes it"
     wait "$hub"
+
+# A tablet's browser through a tunnel (INK-75), on binaries and a hub of its own: `rehearse` is free and uses stand-ins; `<id>` is the owner's definition and the owner's tablet.
+qa-tablet mode:
+    GO="{{go}}" e2e/tablet/qa.sh "{{mode}}"
 
 # Start an isolated agentinkd with stand-ins for claude and pi, for browser QA of the improvement runs. No model is called.
 qa-improve port="18093": build

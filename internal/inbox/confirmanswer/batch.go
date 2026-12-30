@@ -91,7 +91,7 @@ func (h *Handler) ConfirmBatch(ctx context.Context, req api.ConfirmBatchRequest)
 	batchID := eventlog.NewID(now)
 	actor := normalizeActor(req.Actor)
 
-	prepared, project, err := prepareBatchItems(questions, req.Answers, req.RoundID, batchID, actor, now)
+	prepared, project, err := prepareBatchItems(questions, req.Answers, req.RoundID, batchID, sourceOf(ctx, actor), now)
 	if err != nil {
 		return api.ConfirmBatchResponse{}, err
 	}
@@ -176,7 +176,8 @@ func (h *Handler) resolveBatchQuestions(items []api.ConfirmBatchItem) ([]api.Que
 func prepareBatchItems(
 	questions []api.Question,
 	items []api.ConfirmBatchItem,
-	reqRoundID, batchID, actor string,
+	reqRoundID, batchID string,
+	source browserSource,
 	now time.Time,
 ) ([]preparedBatchItem, string, error) {
 	project := questions[0].Project
@@ -216,7 +217,7 @@ func prepareBatchItems(
 			QuestionID:   q.QuestionID,
 			QuestionRev:  it.QuestionRev,
 			Status:       "confirmed",
-			Source:       browserSource{Kind: "browser", Actor: actor},
+			Source:       source,
 			Fields:       normalizeFields(it.Fields),
 			Words:        words,
 			ConfirmedAt:  now.Format("2006-01-02T15:04:05.000Z"),

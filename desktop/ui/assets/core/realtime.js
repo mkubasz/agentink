@@ -53,6 +53,13 @@ export const DEFAULT_HUB_EVENTS = [
   'improve_changed',
 ];
 
+// After an answer other than 200 (a hub that is down, a session that ended) the browser gives up
+// on the stream; the client opens the next one, each time after twice the wait, so that a tab left
+// signed out does not ask for ever at full speed. Same delays as in sse-worker.js.
+const REOPEN_MS = 5000;
+const REOPEN_MAX_MS = 60_000;
+const CLOSED = 2; // EventSource.CLOSED
+
 /**
  * Create a self-healing real-time hub event client.
  *
@@ -91,12 +98,14 @@ export function createRealtimeClient(options = {}) {
 
   /** @type {'connecting' | 'live' | 'reconnecting'} */
   let status = 'connecting';
-  let hasConnectedOnce = false;
   let lastVisibilityResync = 0;
   /** @type {ReturnType<typeof setInterval> | null} */
   let fallbackTimer = null;
   /** @type {EventSource | null} */
   let directSource = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let reopenTimer = null;
+  let reopenMs = REOPEN_MS;
   /** @type {MessagePort | null} */
   let workerPort = null;
 
@@ -131,10 +140,10 @@ export function createRealtimeClient(options = {}) {
 
     if (next === 'live') {
       stopFallbackPolling();
-      if (hasConnectedOnce && prev === 'reconnecting') {
+      // The first stream too: a panel opened while the hub was down has loaded nothing yet.
+      if (prev === 'reconnecting') {
         onResync('reconnect');
       }
-      hasConnectedOnce = true;
     } else if (next === 'reconnecting') {
       startFallbackPolling();
     }
@@ -153,11 +162,22 @@ export function createRealtimeClient(options = {}) {
     if (!EventSourceImpl || combinedSignal.aborted) {
       return;
     }
-    directSource = new EventSourceImpl(url);
-    directSource.onopen = () => handleStatus('live');
-    directSource.onerror = () => handleStatus('reconnecting');
+    const source = new EventSourceImpl(url);
+    directSource = source;
+    source.onopen = () => {
+      reopenMs = REOPEN_MS;
+      handleStatus('live');
+    };
+    source.onerror = () => {
+      handleStatus('reconnecting');
+      if (source.readyState === CLOSED && !combinedSignal.aborted) {
+        directSource = null;
+        reopenTimer = setTimeout(connectDirect, reopenMs);
+        reopenMs = Math.min(reopenMs * 2, REOPEN_MAX_MS);
+      }
+    };
     for (const type of eventTypes) {
-      directSource.addEventListener(type, (e) => {
+      source.addEventListener(type, (e) => {
         emitHubEvent(type, /** @type {MessageEvent} */ (e).data ?? '');
       });
     }
@@ -228,6 +248,7 @@ export function createRealtimeClient(options = {}) {
 
   function close() {
     stopFallbackPolling();
+    clearTimeout(reopenTimer);
     if (workerPort) {
       try {
         workerPort.postMessage({ kind: 'disconnect' });

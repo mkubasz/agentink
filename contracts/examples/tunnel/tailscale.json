@@ -1,0 +1,7 @@
+{
+  "program": "tailscale",
+  "args": ["serve", "--https=443", "{target}"],
+  "host": { "args": ["status", "--json"], "json": "Self.DNSName" },
+  "require_header": "Tailscale-User-Login",
+  "notice": "needs `tailscale up`, and MagicDNS and HTTPS certificates switched on in the admin console; a device with a tag is refused"
+}

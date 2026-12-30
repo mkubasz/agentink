@@ -1,0 +1,4 @@
+#!/bin/sh
+# A stand-in for cloudflared that fails at once, as it does for a tunnel it does not know.
+echo "tunnel not found: $*" >&2
+exit 1

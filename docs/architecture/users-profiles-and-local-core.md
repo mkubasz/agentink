@@ -234,7 +234,7 @@ Open points: Q16 to Q18 in INK-69 (`hosts/`, `host/`, `workflows/` move or copy)
 #### The path resolver (INK-69 slice H1)
 
 `internal/platform/layout` is the only place that spells a path under the data directory. `layout.NewInstance(dataDir)` returns the instance paths (`instance/layout.json`, `migration.json`,
-`migrate.lock`, `hosts/`, `hooks/`, `dav/`, `scout-equipment.json`, `steward.json`, `profiles.json`, `skills.json`, `projects/hub`); `layout.NewProfile(dataDir, scope)` validates the scope and
+`migrate.lock`, `hosts/`, `hooks/`, `dav/`, `scout-equipment.json`, `steward.json`, `profiles.json`, `skills.json`, `tunnels/` (INK-75, one file per tunnel the owner defines), `projects/hub`); `layout.NewProfile(dataDir, scope)` validates the scope and
 returns the profile paths (`profile.json`, `projects/<slug>`, `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, `scouts/`, `missions/`, `attachments/`, `activity/`, `workflows/`,
 `session/events.jsonl`, `index.duckdb`). Project names must be slugs, so no argument can leave its directory. `layout.ReadFile` and `WriteFile` model `instance/layout.json`
 (`{"version":2}`; absent means version 1, the old layout; a higher version is `ErrNewer`; the write is atomic). `layout.BackupDir` places the whole-directory backup beside the data directory.

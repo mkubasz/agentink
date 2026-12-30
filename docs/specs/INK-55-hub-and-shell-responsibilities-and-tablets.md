@@ -80,6 +80,8 @@ untrusted data checked in one place).
 
 Remote hub reachability: the owner's workstation over Tailscale (`tailscale serve` for HTTPS, as security.md
 already advises), or the Kubernetes hub behind an ingress. Never the open internet.
+(Amended 2026-12-30 by [ADR 0079](../adr/0079-tablet-browser-gateway-with-pluggable-tunnel-providers.md): a Cloudflare
+tunnel is allowed for the browser gateway, which has its own sign-in.)
 
 **What a tablet shell is.** The same three parts as desktop: the UI bundle (`desktop/ui`), the shell web server
 (INK-54) and a proxy. Only the proxy target differs: not `web.sock` but `https://<hub>/` with
