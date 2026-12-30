@@ -89,10 +89,14 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - **Guards (INK-2):** `.agentink/workflow.json` asks for an accepted plan before Developer and for
   current results before QA and Done. Run gate rows with `agentink-cli check run <ID> <row>…`, never beside it,
   so that the hub has the result; `docs/` does not make a result stale.
-  When a row waits for the owner's word, the question gives the way to it: panel → Board →
-  double-click the spec's card → the row → "Give my own result" → "It works" or "It does not work",
-  with a reason; and it says to reload a panel tab opened before `agentinkd` was last restarted (INK-2:
-  the owner asked where, and an old tab showed the old Orders).
+  When a row waits for the owner's word, the question gives the exact browser panel URL
+  (`http://127.0.0.1:8090/#board` or the active `--http-listen` port rather than assuming
+  the daemon API port `:11975`) and both Polish and English labels: Board (`#board`) →
+  double-click the spec's card → the row → `"Podaj własny wynik"` / `"Give my own result"` →
+  `"Działa"` / `"It works"` or `"Nie działa"` / `"It does not work"`, with a reason; and it
+  says to reload a panel tab opened before `agentinkd` was last restarted (INK-2:
+  the owner asked where, and an old tab showed the old Orders; INK-73: wrong port/hash and
+  untranslated button labels caused extra QA rounds).
 - **Commit:** Conventional Commits (`feat(inbox): …`, `docs(adr): …`,
   `test(platform): …`), one slice per commit series. No hooks are installed
   yet; `git log` is the audit log. The close fast-forwards local `main` to the

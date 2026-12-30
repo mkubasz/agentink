@@ -79,6 +79,14 @@
     said `block target … not found` where `block.method` says `block not found …
     (status=404 code=not_found)`, so the hub never freed a lost mission's folder
     until qa (INK-27).
+  - **Smoke recipes & isolated `agentinkd` (INK-73):** start isolated `agentinkd` with
+    `PATH="$PWD/.bin/cli:$PATH" AGENTINK_BIN="$PWD/.bin/cli/agentink-cli"` so Rex panes
+    never execute a stale `~/.local/bin/agentink-cli`; capture stdin JSON (not argv alone)
+    when tracing `rex api call ... -`; write free Rex rehearsals as a small executable
+    wrapper script reading its prompt arg (never `/bin/sh -c`, which fails under
+    `MissionProtocolPreamble`); and under `set -euo pipefail`, read pending question
+    metadata via `GET /v1/questions/<id>` rather than `agentink-cli answer` (exit `4`
+    while pending).
 - **Desktop application (ADR 0055):** "the desktop application" means the Wails shell
   (`desktop/wails`), and its built executable is `.bin/desktop/agentink`
   (`just wails-build`, beside its private hub `.bin/desktop/agentinkd`). Build output is
@@ -125,7 +133,10 @@
   When adding or changing any exported field in `internal/platform/api/*.go`, run
   `go test ./internal/platform/api -update-types` to update
   `internal/platform/api/testdata/types.golden.json` before review, because
-  `TestTypes_Golden` fails `just gate` on wire-JSON drift (INK-72).
+  `TestTypes_Golden` fails `just gate` on wire-JSON drift (INK-72). Before locking an
+  Architect plan or parallel builder split, check `internal/arch/size_test.go` package
+  ceilings (extracting pure logic/bridges or assigning ceiling updates to Coordinator)
+  and `contracts/event.schema.json`'s `subject` regex for any new event prefix (INK-73).
 - **Git remotes:** push only to `origin` (`gitlab.com/aispiritlabsforge/agentink`).
   Never push to `public` (GitHub) or `upstream`, and never add a push target
   to another remote, not even for a branch, a tag or a force push.
@@ -159,12 +170,17 @@
   `git rev-parse --short HEAD`; if agentinkd is older, ask the owner to restart it.
   An older agentinkd answers new `agentink-cli` routes with exit 3 and writes logs with old
   code (INK-8's log ran an hour off from 02:04 to 10:40).
-- **Internal CLI subprocess isolation (INK-20):** internal `agentinkd` CLI
-  subprocesses (Steward, Orders, Knowledge) must set `AGENTINK_HOOK_DISABLE=1`
-  — stripping `AGENTINK_MISSION_ID` alone still triggers `internal/cli/hook/hook.go`
-  `registerHookMission` whenever `session_id` is set — and pass
-  `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` on `claude` so user
-  external MCP servers do not load behind `--tools ""`.
+- **Internal CLI subprocess isolation (INK-20, INK-73):** internal `agentinkd` CLI
+  subprocesses (Steward, Orders, Knowledge, pre-clarification) must set
+  `AGENTINK_HOOK_DISABLE=1` — stripping `AGENTINK_MISSION_ID` alone still triggers
+  `internal/cli/hook/hook.go` `registerHookMission` whenever `session_id` is set —
+  pass `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` on `claude` so user
+  external MCP servers do not load behind `--tools ""`, strip
+  `REX_BLOCK`/`REX_SESSION`/`REX_SERVER`/`HERDR_PANE_ID` (or set `agent.orchestrator:
+  "none"`) on non-pane/short-lived subprocesses so `deliveranswer.Worker` does not emit
+  `DeliveryFailed` against dead panes, and validate stdout on headless
+  `agy --mode plan --print=` because auto-denied tools still exit `0` (`agy: no output
+  produced`).
 - **Browser SSE event registration (INK-20):** every new hub SSE event type
   consumed by the browser must be registered in both
   `desktop/ui/assets/core/sse-worker.js` (`EVENT_TYPES`) and
