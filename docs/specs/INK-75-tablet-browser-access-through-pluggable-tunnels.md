@@ -1,8 +1,8 @@
 ---
 id: INK-75
 title: Tablet browser access through pluggable tunnels
-step: developer
-status: doing
+step: qa
+status: blocked
 mode: subagents
 level: high
 branch: main
@@ -10,7 +10,7 @@ repo: agentink
 vault: Tickets/INK-75-tablet-browser-access-through-pluggable-tunnels
 created: 2026-12-30
 updated: 2026-12-30
-tags: [spec/INK-75, step/developer, branch/main, status/doing, area/remote]
+tags: [spec/INK-75, step/qa, branch/main, status/blocked, area/remote]
 ---
 <!-- spec-card -->
 
@@ -124,12 +124,12 @@ D6 is the architect's proposal that follows from D5.
 
 | # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
-| G1 | Without a session: pages lead to `/login`, the API answers `401`; a bad token is refused; the token is in no response, URL or log | local | `go test -race ./desktop/shell/gateway` | — |
-| G2 | For both ready definitions and a third one, with real binaries, a real hub and a stand-in program: sign-in, an answer, `403` on a launch, `403` without the required header, sign-out; and the same check fails when a clause is left out | local | `just qa-tablet rehearse` | — |
-| G3 | Sign-out, a second sign-in, expiry, eviction and revoking the token each end an open event stream | local | `go test -race -run '^TestGateway_A' ./desktop/shell/gateway ./cmd/agentink-web` | — |
-| G4 | A definition gives the right command and host, a third program works without a code change, a wrong or missing one is refused with the reason, and no vendor is named in the code; the program stops with the context and an early exit is reported; a stop cuts an open stream first | local | `go test -race ./desktop/shell/tunnel ./cmd/agentink-web ./internal/arch` | — |
-| G5 | The panel keeps showing the way back after a `401`, and is live again after a `502` and then a `200` | local | `just web-test` | — |
-| G6 | The repository gate passes, and the race run | local | `just gate race` | — |
+| G1 | Without a session: pages lead to `/login`, the API answers `401`; a bad token is refused; the token is in no response, URL or log | local | `go test -race ./desktop/shell/gateway` | ✅ 2026-12-30, `72c90e6`: confirmed by `agentink-cli check run`, package ok under `-race` |
+| G2 | For both ready definitions and a third one, with real binaries, a real hub and a stand-in program: sign-in, an answer, `403` on a launch, `403` without the required header, sign-out; and the same check fails when a clause is left out | local | `just qa-tablet rehearse` | ✅ 2026-12-30, `72c90e6`: 29 PASS, 0 FAIL, "all clauses passed"; both runs with a part left out are noticed |
+| G3 | Sign-out, a second sign-in, expiry, eviction and revoking the token each end an open event stream | local | `go test -race -run '^TestGateway_A' ./desktop/shell/gateway ./cmd/agentink-web` | ✅ 2026-12-30, `72c90e6`: confirmed, both packages ok under `-race` |
+| G4 | A definition gives the right command and host, a third program works without a code change, a wrong or missing one is refused with the reason, and no vendor is named in the code; the program stops with the context and an early exit is reported; a stop cuts an open stream first | local | `go test -race ./desktop/shell/tunnel ./cmd/agentink-web ./internal/arch` | ✅ 2026-12-30, `72c90e6`: confirmed, all three packages ok under `-race` |
+| G5 | The panel keeps showing the way back after a `401`, and is live again after a `502` and then a `200` | local | `just web-test` | ✅ 2026-12-30, `72c90e6`: confirmed |
+| G6 | The repository gate passes, and the race run | local | `just gate race` | ✅ 2026-12-30, `72c90e6`: confirmed, the gate and the race run |
 | G7 | The owner's tablet opens the panel through the owner's `tailscale` definition, answers a question, sees and answers a second one without a reload, signs out; the stream ends then; `tailscale serve status` is the same before and after; the definition differs from the ready one only in `program` and, for another port, in the port and the host | devices, the owner's tablet and tailnet; needs Tailscale installed, signed in, with HTTPS on, and the definition copied; the owner starts it | `just qa-tablet tailscale` | — |
 | G8 | The same through the owner's `cloudflare` definition, with Access in front; it differs from the ready one only in `program`, the host and the tunnel's name | devices, the owner's tablet and Cloudflare account; needs `cloudflared` signed in, a named tunnel, a DNS route, an Access policy, and the definition filled in; the owner starts it | `just qa-tablet cloudflare` | — |
 
@@ -147,3 +147,6 @@ restarted nor touched. Daily use does need the owner's hub started with `--remot
 - 2026-12-30 18:25 — 2 questions waiting on the user
 - 2026-12-30 18:42 — answered: 5A 6A
 - 2026-12-30 18:42 — architect done: tunnels are the user's definitions; tasks 5, 6, 9, 10 left
+- 2026-12-30 19:35 — developer done: 72c90e6 tablet panel through a user-defined tunnel
+- 2026-12-30 19:35 — gate started
+- 2026-12-30 19:43 — G7 and G8 waiting on the user: just qa-tablet tailscale, just qa-tablet cloudflare
